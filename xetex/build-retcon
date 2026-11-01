@@ -3,8 +3,15 @@
 # of the engine (src/engine/engine/*.c) as the kernel, used by dvipdfmx and
 # the driver, write it with renamed primitives, check that the kernel
 # objects only depend on the primitives, link them with the default
-# primitives and the other objects of the reference build, and compare
-# typeset outputs with the reference engine.
+# primitives, the driver compiled against the interface of the kernel and
+# the other objects of the reference build, and compare typeset outputs
+# with the reference engine.
+#
+# The driver (src/engine/main) is compiled from copies, changed to reach the
+# kernel only through its interface, kernel.h: main.c includes it instead
+# of the engine headers and calls the setters, texpresso_protocol.c
+# includes it instead of declaring xetex_tokens, and tectonic_bridge_core.h,
+# included by kernel.h, no longer declares in_initex_mode.
 #
 #   tools/check-texpresso-kernel TEXPRESSO_DIR WORK_DIR DOC...
 #
@@ -15,7 +22,7 @@
 set -e
 
 if [ $# -lt 3 ]; then
-  sed -n '2,13s/^# \{0,1\}//p' "$0"; exit 2
+  sed -n '2,21s/^# \{0,1\}//p' "$0"; exit 2
 fi
 
 tools=$(cd "$(dirname "$0")" && pwd)
@@ -27,7 +34,20 @@ boundary=${BOUNDARY:-$tools/../_build/default/bin/boundary_main.exe}
 src=$texpresso/src/engine
 ref=$texpresso/build
 k=$work/kernel
-rm -rf "$k"; mkdir -p "$k/src" "$k/obj"
+rm -rf "$k"; mkdir -p "$k/src" "$k/obj" "$k/main"
+
+# the driver, changed to use the interface of the kernel
+setters='in_initex_mode\|synctex_enabled\|synctex_texpresso_extension'
+sed '/^extern bool in_initex_mode;$/d' "$src/include/tectonic_bridge_core.h" \
+  > "$k/main/tectonic_bridge_core.h"
+sed -e 's|^#include "../engine/xetex-xetexd.h"$|#include "kernel.h"|' \
+    -e "s/\\b\\($setters\\) = \\([a-z0-9]*\\);/kernel_set_\\1(\\2);/" \
+  "$src/main/main.c" > "$k/main/main.c"
+sed 's|^extern int xetex_tokens;$|#include "kernel.h"|' \
+  "$src/main/texpresso_protocol.c" > "$k/main/texpresso_protocol.c"
+for f in "$src"/main/*.c; do
+  [ -e "$k/main/$(basename "$f")" ] || cp "$f" "$k/main/"
+done
 
 pkgs="freetype2 harfbuzz graphite2 fontconfig libpng icu-uc"
 includes=$(pkg-config --cflags-only-I $pkgs | sed 's/-I/-I /g')
@@ -36,18 +56,27 @@ echo "Analyzing the kernel (report: $k/report.txt)"
 ( cd "$src" && "$boundary" -cc-system-dirs gcc -D '_gr2_tag_fn(a)=' \
     -I include -I layout -I dpx -I ../include $includes \
     -report "$k/report.txt" -header "$k/prims.h" -defaults "$k/prims.c" \
-    -interface "$k/kernel.h" -out-dir "$k/src" \
+    -interface "$k/kernel.h" -interface-include "$k/main/tectonic_bridge_core.h" \
+    -out-dir "$k/src" \
     engine/*.c -outside dpx/*.c main/*.c 2> "$k/warnings.txt" )
 head -1 "$k/report.txt"; grep '^Primitive' "$k/report.txt"
 
 for h in prims kernel; do
   echo "#include \"$h.h\"" > "$k/check-$h.c"
-  gcc -std=gnu11 -Wall -fsyntax-only -I "$k" "$k/check-$h.c"
+  gcc -std=gnu11 -Wall -fsyntax-only -I "$k" -I "$k/main" -I "$src/include" $includes \
+    "$k/check-$h.c"
 done
 for f in "$k"/src/*.c; do
   gcc -std=gnu11 -O2 -fno-stack-protector -c "$f" -o "$k/obj/$(basename "$f" .c).o"
 done
 gcc -std=gnu11 -O2 -Wall -c "$k/prims.c" -o "$k/prims.o"
+for f in "$k"/main/*.c; do
+  # the copied tectonic_bridge_core.h comes first
+  gcc -std=gnu11 -O2 -I "$k/main" -I "$k" -I "$src/main" -I "$src/include" -I "$src/layout" \
+    -I "$src/dpx" -I "$texpresso/src/include" $includes \
+    -c "$f" -o "$k/main/$(basename "$f" .c).o"
+done
+! grep -q 'xetexd\|^extern int xetex_tokens' "$k"/main/main.c "$k"/main/texpresso_protocol.c
 
 # undefined symbols of the kernel, besides the renamed primitives and the
 # symbols it defines
@@ -57,7 +86,7 @@ others=$(comm -23 "$k/undefined.txt" "$k/defined.txt" | grep -v '^prim_' || true
 echo "Other undefined symbols of the kernel:" $others
 
 g++ -o "$k/texpresso-xetex" "$k"/obj/*.o "$k/prims.o" \
-  "$ref"/dpx/*.o "$ref"/main/*.o "$ref"/layout/*.o \
+  "$ref"/dpx/*.o "$k"/main/*.o "$ref"/layout/*.o \
   "$ref/engine/teckit-Engine.o" "$ref/engine/xetex-XeTeXOTMath.o" \
   "$ref/common/libcommon.a" -lm -lz $(pkg-config --libs $pkgs)
 
