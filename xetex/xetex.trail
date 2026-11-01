@@ -17,8 +17,6 @@ writes findFontByName var string
 
 # The table is copied (or decompressed) by the converter
 reads TECkit_CreateConverter mapping
-# Always called with NULL
-reads gettimeofday __tz
 reads ubidi_setPara_78 embeddingLevels
 # A label allocated by graphite, not kernel memory
 reads gr_label_destroy label

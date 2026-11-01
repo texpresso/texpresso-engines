@@ -15,12 +15,15 @@
 #
 # With TRAIL=1, the kernel logs its mutations (polling the stop flag in
 # main_control and get_next) and is resumable at the big_switch label of
-# main_control. The driver runs each document in steps of KERNEL_STEPS
-# passes there (1000), checkpointing every KERNEL_EVERY suspensions (50),
-# checks that backtracking to each checkpoint restores the kernel state
-# exactly (its hash), then backtracks to the start and runs the document
-# again, in steps; the outputs of this second run are compared with those
-# of the reference engine run twice.
+# main_control; its clock and the I/O of main.c, rewritten with commode
+# -io, go through the restorable I/O of the runtime (kernel_io.h), with a
+# fixed clock. The driver runs each document once in steps of KERNEL_STEPS
+# passes there (1000), recording the state of the kernel and of the files
+# after each step (hashes independent of addresses), then makes
+# KERNEL_WALKS (20) walks to random steps (seed KERNEL_SEED), each one
+# backtracking to the last checkpoint before it, checking the state at
+# each step and taking a checkpoint at the end; then it runs to the end,
+# and commits its files, compared with those of the reference engine.
 #
 #   tools/check-texpresso-kernel TEXPRESSO_DIR WORK_DIR DOC...
 #
@@ -31,7 +34,7 @@
 set -e
 
 if [ $# -lt 3 ]; then
-  sed -n '2,30s/^# \{0,1\}//p' "$0"; exit 2
+  sed -n '2,33s/^# \{0,1\}//p' "$0"; exit 2
 fi
 
 tools=$(cd "$(dirname "$0")" && pwd)
@@ -59,57 +62,106 @@ for f in "$src"/main/*.c; do
 done
 trail_flags=
 if [ "${TRAIL:-0}" = 1 ]; then
-  trail_flags="-trail $k/entries.c -resume main_control:big_switch -poll main_control -poll get_next
+  trail_flags="-trail $k/entries.c -resume main_control:big_switch -poll main_control -poll get_next -io
     -annotations $tools/texpresso-xetex.trail"
-  sed -i 's/tt_run_engine("texpresso.fmt", primary_document, build_date)/run_twice("texpresso.fmt", primary_document, build_date)/' \
+  sed -i 's/tt_run_engine("texpresso.fmt", primary_document, build_date)/random_walk("texpresso.fmt", primary_document, build_date)/' \
     "$k/main/main.c"
-  sed -i 's|^#include "kernel.h"$|#include "kernel.h"\ntt_history_t run_twice(const char *, const char *, time_t);|' \
+  sed -i 's|^#include "kernel.h"$|#include "kernel.h"\ntt_history_t random_walk(const char *, const char *, time_t);|' \
     "$k/main/main.c"
-  cat > "$k/main/run_twice.c" <<'EOF2'
+  cat > "$k/main/random_walk.c" <<'EOF2'
 #include <stdio.h>
 #include <stdlib.h>
+#include <unistd.h>
 #include "kernel.h"
 #include "kernel_trail.h"
+#include "kernel_io.h"
 
-/* Run the document in steps of KERNEL_STEPS, taking a checkpoint and a
-   hash of the kernel state every KERNEL_EVERY suspensions; at the end,
-   backtrack to each checkpoint and check the hash, then backtrack to the
-   start and run the document again, in steps. */
-tt_history_t run_twice(const char *format, const char *input, time_t date)
+/* A step is a call to the engine, which runs KERNEL_STEPS passes in its
+   main loop at most. Run the document once, recording the hash of the
+   files after each step, backtrack to the start, then make KERNEL_WALKS
+   walks to random steps: each one backtracks to the last checkpoint
+   before its target, runs to it, checks the state of the files and of
+   the kernel against the first run, and takes a checkpoint. Finally,
+   run to the end, and commit the files written by this last run. */
+static long steps, total;
+static unsigned long long *file_hashes, *kernel_hashes;
+static int mismatches, kernel_mismatches;
+
+static tt_history_t step(const char *format, const char *input, time_t date, long at)
+{
+  tt_history_t r = tt_run_engine(format, input, date);
+  if (at < total && kernel_io_hash() != file_hashes[at])
+  {
+    fprintf(stderr, "walk: the files differ at step %ld\n", at);
+    if (getenv("KERNEL_DUMP")) kernel_io_dump(stderr);
+    mismatches++;
+  }
+  if (at < total && kernel_trail_hash() != kernel_hashes[at] && kernel_mismatches++ < 5)
+    fprintf(stderr, "walk: the kernel differs at step %ld\n", at);
+  return r;
+}
+
+tt_history_t random_walk(const char *format, const char *input, time_t date)
 {
   const char *e = getenv("KERNEL_STEPS");
-  long steps = e ? atol(e) : 1000;
-  e = getenv("KERNEL_EVERY");
-  int every = e ? atoi(e) : 50;
-  enum { MAX = 1024 };
-  static kernel_checkpoint_t cps[MAX];
-  static unsigned long long hashes[MAX];
-  int n = 0, suspensions = 0, bad = 0;
+  steps = e ? atol(e) : 1000;
+  e = getenv("KERNEL_WALKS");
+  int walks = e ? atoi(e) : 20;
+  e = getenv("KERNEL_SEED");
+  srand(e ? atoi(e) : 1);
+  enum { MAX = 64 };
+  struct { kernel_checkpoint_t c; long at; } cps[MAX];
+  int n = 0;
 
-  kernel_checkpoint_t start = kernel_trail_checkpoint();
+  struct timeval clock = { 1700000000, 0 };
+  kernel_io_set_clock(&clock);
   kernel_trail_set_step_limit(steps);
-  tt_run_engine(format, input, date);
-  while (kernel_trail_is_suspended()) {
-    if (++suspensions % every == 0 && n < MAX) {
-      cps[n] = kernel_trail_checkpoint();
-      hashes[n++] = kernel_trail_hash();
+  cps[n].c = kernel_trail_checkpoint(), cps[n++].at = 0;
+  size_t cap = 0;
+  do {
+    if (total == cap) {
+      cap = 2 * cap + 1024;
+      file_hashes = realloc(file_hashes, cap * sizeof *file_hashes);
+      kernel_hashes = realloc(kernel_hashes, cap * sizeof *kernel_hashes);
     }
     tt_run_engine(format, input, date);
+    file_hashes[total] = kernel_io_hash();
+    if (getenv("KERNEL_DUMP")) fprintf(stderr, "first run, step %ld\n", total), kernel_io_dump(stderr);
+    kernel_hashes[total++] = kernel_trail_hash();
+  } while (kernel_trail_is_suspended());
+
+  /* the state after [at] steps is checked at index [at - 1] */
+  for (int w = 0; w < walks && total > 1; w++) {
+    long target = rand() % total;
+    while (cps[n - 1].at > target)
+      kernel_trail_release(cps[--n].c);
+    kernel_trail_backtrack(cps[n - 1].c);
+    for (long at = cps[n - 1].at; at < target; at++) {
+      step(format, input, date, at);
+      if (!kernel_trail_is_suspended()) {
+        fprintf(stderr, "walk: the engine stopped at step %ld of %ld\n", at + 1, total);
+        exit(3);
+      }
+    }
+    if (n < MAX)
+      cps[n].c = kernel_trail_checkpoint(), cps[n++].at = target;
+    fprintf(stderr, "walk %d: to step %ld, from step %ld\n", w, target, cps[n - 2].at);
   }
-  size_t length = kernel_trail_length();
-  for (int k = n - 1; k >= 0; k--) {
-    kernel_trail_backtrack(cps[k]);
-    if (kernel_trail_hash() != hashes[k] || !kernel_trail_is_suspended())
-      bad++;
+
+  kernel_trail_backtrack(cps[n - 1].c);
+  tt_history_t r;
+  long at = cps[n - 1].at;
+  do r = step(format, input, date, at++);
+  while (kernel_trail_is_suspended());
+  if (at != total) {
+    fprintf(stderr, "walk: the last run took %ld steps, not %ld\n", at, total);
+    mismatches++;
   }
-  fprintf(stderr, "trail: %d suspensions, %d checkpoints, %d bad restores, %zu entries\n",
-          suspensions, n, bad, length);
-  kernel_trail_backtrack(start);
-  kernel_trail_release(start);
-  /* the second run is in steps too, without checkpoints */
-  tt_history_t r = tt_run_engine(format, input, date);
-  while (kernel_trail_is_suspended())
-    r = tt_run_engine(format, input, date);
+  kernel_trail_release(cps[0].c);
+  fprintf(stderr, "walk: %ld steps, %d walks, %d mismatches of the files, %d of the kernel\n",
+          total, walks, mismatches, kernel_mismatches);
+  if (mismatches)
+    _exit(3);
   return r;
 }
 EOF2
@@ -140,14 +192,22 @@ runtime=
 if [ "${TRAIL:-0}" = 1 ]; then
   gcc -std=gnu11 -O2 -Wall -I "$k" -I "$k/main" -I "$src/include" $includes \
     -c "$k/entries.c" -o "$k/obj/entries.o"
-  gcc -std=gnu11 -O2 -Wall -c "$tools/../runtime/kernel_trail.c" -o "$k/kernel_trail.o"
-  runtime="$k/kernel_trail.o"
+  for r in kernel_trail kernel_io; do
+    gcc -std=gnu11 -O2 -Wall -c "$tools/../runtime/$r.c" -o "$k/$r.o"
+    runtime="$runtime $k/$r.o"
+  done
+fi
+# the copied tectonic_bridge_core.h comes first
+driver_includes="-I $k/main -I $k -I $tools/../runtime -I $src/main -I $src/include -I $src/layout
+  -I $src/dpx -I $texpresso/src/include $includes"
+if [ "${TRAIL:-0}" = 1 ]; then
+  # the I/O of the driver goes through the runtime
+  "$tools/../_build/default/bin/commode.exe" -cc-system-dirs gcc -io $driver_includes \
+    "$k/main/main.c" -o "$k/main/main-io.c" 2>> "$k/warnings.txt"
+  mv "$k/main/main-io.c" "$k/main/main.c"
 fi
 for f in "$k"/main/*.c; do
-  # the copied tectonic_bridge_core.h comes first
-  gcc -std=gnu11 -O2 -I "$k/main" -I "$k" -I "$tools/../runtime" -I "$src/main" -I "$src/include" -I "$src/layout" \
-    -I "$src/dpx" -I "$texpresso/src/include" $includes \
-    -c "$f" -o "$k/main/$(basename "$f" .c).o"
+  gcc -std=gnu11 -O2 $driver_includes -c "$f" -o "$k/main/$(basename "$f" .c).o"
 done
 ! grep -q 'xetexd\|^extern int xetex_tokens' "$k"/main/main.c "$k"/main/texpresso_protocol.c
 
@@ -155,7 +215,7 @@ done
 # symbols it defines
 nm -u "$k"/obj/*.o | awk 'NF == 2 {print $2}' | sort -u > "$k/undefined.txt"
 nm -g --defined-only "$k"/obj/*.o | awk 'NF == 3 {print $3}' | sort -u > "$k/defined.txt"
-others=$(comm -23 "$k/undefined.txt" "$k/defined.txt" | grep -v '^prim_\|^kernel_trail_' || true)
+others=$(comm -23 "$k/undefined.txt" "$k/defined.txt" | grep -v '^prim_\|^kernel_trail_\|^kernel_io_' || true)
 echo "Other undefined symbols of the kernel:" $others
 
 g++ -o "$k/texpresso-xetex" "$k"/obj/*.o "$k/prims.o" $runtime \
@@ -163,5 +223,4 @@ g++ -o "$k/texpresso-xetex" "$k"/obj/*.o "$k/prims.o" $runtime \
   "$ref/engine/teckit-Engine.o" "$ref/engine/xetex-XeTeXOTMath.o" \
   "$ref/common/libcommon.a" -lm -lz $(pkg-config --libs $pkgs)
 
-[ "${TRAIL:-0}" = 1 ] && export REF_RUNS=2
 exec "$tools/compare-xetex" "$ref/texpresso-xetex" "$k/texpresso-xetex" "$work" "$@"
