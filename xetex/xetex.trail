@@ -1,0 +1,5 @@
+# Annotations of the primitives of TeXpresso's XeTeX kernel, for the trail
+# (boundary -annotations)
+
+# createLayoutEngine frees the language string
+gives createLayoutEngine language

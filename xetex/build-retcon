@@ -13,6 +13,12 @@
 # includes it instead of declaring xetex_tokens, and tectonic_bridge_core.h,
 # included by kernel.h, no longer declares in_initex_mode.
 #
+# With TRAIL=1, the kernel logs its mutations (polling the stop flag in
+# main_control and get_next), and the driver runs each document twice:
+# it takes a checkpoint, runs the document, backtracks and runs it again;
+# the outputs of the second run are compared with those of the reference
+# engine run twice.
+#
 #   tools/check-texpresso-kernel TEXPRESSO_DIR WORK_DIR DOC...
 #
 # TEXPRESSO_DIR must contain a built reference engine. The report, the
@@ -22,7 +28,7 @@
 set -e
 
 if [ $# -lt 3 ]; then
-  sed -n '2,21s/^# \{0,1\}//p' "$0"; exit 2
+  sed -n '2,27s/^# \{0,1\}//p' "$0"; exit 2
 fi
 
 tools=$(cd "$(dirname "$0")" && pwd)
@@ -48,6 +54,31 @@ sed 's|^extern int xetex_tokens;$|#include "kernel.h"|' \
 for f in "$src"/main/*.c; do
   [ -e "$k/main/$(basename "$f")" ] || cp "$f" "$k/main/"
 done
+trail_flags=
+if [ "${TRAIL:-0}" = 1 ]; then
+  trail_flags="-trail $k/entries.c -poll main_control -poll get_next
+    -annotations $tools/texpresso-xetex.trail"
+  sed -i 's/tt_run_engine("texpresso.fmt", primary_document, build_date)/run_twice("texpresso.fmt", primary_document, build_date)/' \
+    "$k/main/main.c"
+  sed -i 's|^#include "kernel.h"$|#include "kernel.h"\ntt_history_t run_twice(const char *, const char *, time_t);|' \
+    "$k/main/main.c"
+  cat > "$k/main/run_twice.c" <<'EOF2'
+#include <stdio.h>
+#include "kernel.h"
+#include "kernel_trail.h"
+
+tt_history_t run_twice(const char *format, const char *input, time_t date)
+{
+  kernel_checkpoint_t c = kernel_trail_checkpoint();
+  tt_run_engine(format, input, date);
+  fprintf(stderr, "trail: %zu entries, %zu words logged\n",
+          kernel_trail_length(), kernel_trail_logged());
+  kernel_trail_backtrack(c);
+  kernel_trail_release(c);
+  return tt_run_engine(format, input, date);
+}
+EOF2
+fi
 
 pkgs="freetype2 harfbuzz graphite2 fontconfig libpng icu-uc"
 includes=$(pkg-config --cflags-only-I $pkgs | sed 's/-I/-I /g')
@@ -57,7 +88,7 @@ echo "Analyzing the kernel (report: $k/report.txt)"
     -I include -I layout -I dpx -I ../include $includes \
     -report "$k/report.txt" -header "$k/prims.h" -defaults "$k/prims.c" \
     -interface "$k/kernel.h" -interface-include "$k/main/tectonic_bridge_core.h" \
-    -out-dir "$k/src" \
+    -out-dir "$k/src" $trail_flags \
     engine/*.c -outside dpx/*.c main/*.c 2> "$k/warnings.txt" )
 head -1 "$k/report.txt"; grep '^Primitive' "$k/report.txt"
 
@@ -70,9 +101,16 @@ for f in "$k"/src/*.c; do
   gcc -std=gnu11 -O2 -fno-stack-protector -c "$f" -o "$k/obj/$(basename "$f" .c).o"
 done
 gcc -std=gnu11 -O2 -Wall -c "$k/prims.c" -o "$k/prims.o"
+runtime=
+if [ "${TRAIL:-0}" = 1 ]; then
+  gcc -std=gnu11 -O2 -Wall -I "$k" -I "$k/main" -I "$src/include" $includes \
+    -c "$k/entries.c" -o "$k/obj/entries.o"
+  gcc -std=gnu11 -O2 -Wall -c "$tools/../runtime/kernel_trail.c" -o "$k/kernel_trail.o"
+  runtime="$k/kernel_trail.o"
+fi
 for f in "$k"/main/*.c; do
   # the copied tectonic_bridge_core.h comes first
-  gcc -std=gnu11 -O2 -I "$k/main" -I "$k" -I "$src/main" -I "$src/include" -I "$src/layout" \
+  gcc -std=gnu11 -O2 -I "$k/main" -I "$k" -I "$tools/../runtime" -I "$src/main" -I "$src/include" -I "$src/layout" \
     -I "$src/dpx" -I "$texpresso/src/include" $includes \
     -c "$f" -o "$k/main/$(basename "$f" .c).o"
 done
@@ -82,12 +120,13 @@ done
 # symbols it defines
 nm -u "$k"/obj/*.o | awk 'NF == 2 {print $2}' | sort -u > "$k/undefined.txt"
 nm -g --defined-only "$k"/obj/*.o | awk 'NF == 3 {print $3}' | sort -u > "$k/defined.txt"
-others=$(comm -23 "$k/undefined.txt" "$k/defined.txt" | grep -v '^prim_' || true)
+others=$(comm -23 "$k/undefined.txt" "$k/defined.txt" | grep -v '^prim_\|^kernel_trail_' || true)
 echo "Other undefined symbols of the kernel:" $others
 
-g++ -o "$k/texpresso-xetex" "$k"/obj/*.o "$k/prims.o" \
+g++ -o "$k/texpresso-xetex" "$k"/obj/*.o "$k/prims.o" $runtime \
   "$ref"/dpx/*.o "$k"/main/*.o "$ref"/layout/*.o \
   "$ref/engine/teckit-Engine.o" "$ref/engine/xetex-XeTeXOTMath.o" \
   "$ref/common/libcommon.a" -lm -lz $(pkg-config --libs $pkgs)
 
+[ "${TRAIL:-0}" = 1 ] && export REF_RUNS=2
 exec "$tools/compare-xetex" "$ref/texpresso-xetex" "$k/texpresso-xetex" "$work" "$@"

@@ -6,10 +6,11 @@
 #
 # A DOC is a .tex file, or a directory with a file MAIN naming its main
 # .tex file (without extension). The engines are run in -texlive mode,
-# with a fixed date. Exits with 1 if some outputs differ.
+# with a fixed date. Exits with 1 if some outputs differ. With REF_RUNS=N,
+# the reference engine runs N times in a row, in the same directory.
 
 if [ $# -lt 4 ]; then
-  sed -n '2,9s/^# \{0,1\}//p' "$0"; exit 2
+  sed -n '2,10s/^# \{0,1\}//p' "$0"; exit 2
 fi
 ref=$1 new=$2; mkdir -p "$3"; work=$(cd "$3" && pwd); shift 3
 
@@ -21,8 +22,10 @@ for doc in "$@"; do
   for which in ref new; do
     d=$work/run/$which/$name; rm -rf "$d"; mkdir -p "$d"
     if [ -d "$doc" ]; then cp -r "$doc/." "$d/"; else cp "$doc" "$d/"; fi
-    exe=$ref; [ $which = new ] && exe=$new
-    ( cd "$d" && timeout 600 "$exe" -texlive "$main.tex" > stdout.txt 2>&1; echo $? > status ) 2>/dev/null
+    exe=$ref runs=${REF_RUNS:-1}; [ $which = new ] && exe=$new runs=1
+    for i in $(seq "$runs"); do
+      ( cd "$d" && timeout 600 "$exe" -texlive "$main.tex" > stdout.txt 2>&1; echo $? > status ) 2>/dev/null
+    done
   done
   r=$work/run/ref/$name n=$work/run/new/$name
   st="exit ref=$(cat "$r/status") new=$(cat "$n/status")"
