@@ -1,5 +1,24 @@
 # Annotations of the primitives of TeXpresso's XeTeX kernel, for the trail
-# (boundary -annotations)
+# (boundary -annotations); see lib/trail/trail.ml for the directives.
 
 # createLayoutEngine frees the language string
 gives createLayoutEngine language
+
+# Buffers written by the primitives, with their size in bytes
+writes ttstub_input_read data len
+writes ttstub_get_last_input_abspath buffer len
+writes TECkit_ConvertBuffer outBuffer outLength
+writes ucnv_toAlgorithmic_78 target targetCapacity
+# MD5 digests: 16 bytes
+writes ttbc_get_data_md5 digest 16
+writes ttstub_get_file_md5 digest 16
+# findFont removes /B and /I from the variant string, in place
+writes findFontByName var string
+
+# The table is copied (or decompressed) by the converter
+reads TECkit_CreateConverter mapping
+# Always called with NULL
+reads gettimeofday __tz
+reads ubidi_setPara_78 embeddingLevels
+# A label allocated by graphite, not kernel memory
+reads gr_label_destroy label
