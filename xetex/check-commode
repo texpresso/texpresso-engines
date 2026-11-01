@@ -1,0 +1,60 @@
+#!/bin/sh
+# Check that commode's output is equivalent to its input on TeXpresso's
+# XeTeX engine: build the engine with every C file passed through commode,
+# typeset documents with both engines and compare the .xdv and .log files.
+#
+#   tools/check-texpresso TEXPRESSO_DIR WORK_DIR DOC...
+#
+# TEXPRESSO_DIR must contain a built reference engine (build/texpresso-xetex
+# and build/common/libcommon.a). A DOC is a .tex file, or a directory with a
+# file MAIN naming its main .tex file (without extension). $COMMODE_FLAGS
+# adds options to commode, e.g. -explicit-casts.
+
+set -e
+
+if [ $# -lt 3 ]; then
+  sed -n '2,13s/^# \{0,1\}//p' "$0"; exit 2
+fi
+
+tools=$(cd "$(dirname "$0")" && pwd)
+texpresso=$(cd "$1" && pwd)
+mkdir -p "$2"; work=$(cd "$2" && pwd)
+shift 2
+
+export COMMODE=${COMMODE:-$tools/../_build/default/bin/commode.exe}
+export PATH="$tools:$PATH"
+# Without __GNUC__, graphite2 leaves this macro undefined
+export COMMODE_FLAGS="$COMMODE_FLAGS -D '_gr2_tag_fn(a)='"
+
+build=$work/build
+rm -rf "$build"; mkdir -p "$build/common"
+cp "$texpresso/build/common/libcommon.a" "$build/common/"
+echo "Building the engine through commode (log: $build/make.log)"
+COMMODE_KEEP=$build/src make -C "$texpresso/src/engine" -j8 _CC=commode-cc \
+  BUILD="$build" > "$build/make.log" 2>&1 || { tail -20 "$build/make.log"; exit 1; }
+
+ref=$texpresso/build/texpresso-xetex
+new=$build/texpresso-xetex
+# fixed dates make the outputs reproducible
+export SOURCE_DATE_EPOCH=1700000000 FORCE_SOURCE_DATE=1
+status=0
+for doc in "$@"; do
+  name=$(basename "$doc" .tex)
+  for which in ref new; do
+    d=$work/run/$which/$name; rm -rf "$d"; mkdir -p "$d"
+    if [ -d "$doc" ]; then
+      cp -r "$doc/." "$d/"; main=$(cat "$doc/MAIN")
+    else
+      cp "$doc" "$d/"; main=$name
+    fi
+    exe=$ref; [ $which = new ] && exe=$new
+    ( cd "$d" && timeout 600 "$exe" -texlive "$main.tex" > stdout.txt 2>&1; echo $? > status ) || true
+  done
+  r=$work/run/ref/$name n=$work/run/new/$name
+  st="exit ref=$(cat "$r/status") new=$(cat "$n/status")"
+  if [ -f "$r/$main.xdv" ] && cmp -s "$r/$main.xdv" "$n/$main.xdv" && cmp -s "$r/$main.log" "$n/$main.log"
+  then echo "SAME  $name ($st, $(stat -c %s "$r/$main.xdv") bytes of xdv)"
+  else echo "DIFF  $name ($st)"; status=1
+  fi
+done
+exit $status
