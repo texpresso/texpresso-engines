@@ -18,12 +18,15 @@
 # main_control; its clock and the I/O of main.c, rewritten with commode
 # -io, go through the restorable I/O of the runtime (kernel_io.h), with a
 # fixed clock. The driver runs each document once in steps of KERNEL_STEPS
-# passes there (1000), recording the state of the kernel and of the files
-# after each step (hashes independent of addresses), then makes
+# passes there (1000), taking a checkpoint after KERNEL_START steps (1,
+# which loads the format), recording the state of the kernel and of the
+# files after each step (hashes independent of addresses), then makes
 # KERNEL_WALKS (20) walks to random steps (seed KERNEL_SEED), each one
 # backtracking to the last checkpoint before it, checking the state at
-# each step and taking a checkpoint at the end; then it runs to the end,
-# and commits its files, compared with those of the reference engine.
+# each step (unless KERNEL_HASH=0) and taking a checkpoint at the end;
+# then it runs to the end, and commits its files, compared with those of
+# the reference engine.
+# The annotations are tools/texpresso-xetex.trail, or TRAIL_ANNOTATIONS.
 #
 #   tools/check-texpresso-kernel TEXPRESSO_DIR WORK_DIR DOC...
 #
@@ -34,7 +37,7 @@
 set -e
 
 if [ $# -lt 3 ]; then
-  sed -n '2,33s/^# \{0,1\}//p' "$0"; exit 2
+  sed -n '2,36s/^# \{0,1\}//p' "$0"; exit 2
 fi
 
 tools=$(cd "$(dirname "$0")" && pwd)
@@ -63,7 +66,7 @@ done
 trail_flags=
 if [ "${TRAIL:-0}" = 1 ]; then
   trail_flags="-trail $k/entries.c -resume main_control:big_switch -poll main_control -poll get_next -io
-    -annotations $tools/texpresso-xetex.trail"
+    -annotations ${TRAIL_ANNOTATIONS:-$tools/texpresso-xetex.trail}"
   sed -i 's/tt_run_engine("texpresso.fmt", primary_document, build_date)/random_walk("texpresso.fmt", primary_document, build_date)/' \
     "$k/main/main.c"
   sed -i 's|^#include "kernel.h"$|#include "kernel.h"\ntt_history_t random_walk(const char *, const char *, time_t);|' \
@@ -85,18 +88,18 @@ if [ "${TRAIL:-0}" = 1 ]; then
    run to the end, and commit the files written by this last run. */
 static long steps, total;
 static unsigned long long *file_hashes, *kernel_hashes;
-static int mismatches, kernel_mismatches;
+static int mismatches, kernel_mismatches, hashing = 1;
 
 static tt_history_t step(const char *format, const char *input, time_t date, long at)
 {
   tt_history_t r = tt_run_engine(format, input, date);
-  if (at < total && kernel_io_hash() != file_hashes[at])
+  if (hashing && at < total && kernel_io_hash() != file_hashes[at])
   {
     fprintf(stderr, "walk: the files differ at step %ld\n", at);
     if (getenv("KERNEL_DUMP")) kernel_io_dump(stderr);
     mismatches++;
   }
-  if (at < total && kernel_trail_hash() != kernel_hashes[at] && kernel_mismatches++ < 5)
+  if (hashing && at < total && kernel_trail_hash() != kernel_hashes[at] && kernel_mismatches++ < 5)
     fprintf(stderr, "walk: the kernel differs at step %ld\n", at);
   return r;
 }
@@ -107,8 +110,13 @@ tt_history_t random_walk(const char *format, const char *input, time_t date)
   steps = e ? atol(e) : 1000;
   e = getenv("KERNEL_WALKS");
   int walks = e ? atoi(e) : 20;
+  e = getenv("KERNEL_HASH");
+  hashing = !e || atoi(e);
   e = getenv("KERNEL_SEED");
   srand(e ? atoi(e) : 1);
+  /* the first checkpoint, after the format is loaded */
+  e = getenv("KERNEL_START");
+  long start = e ? atol(e) : 1;
   enum { MAX = 64 };
   struct { kernel_checkpoint_t c; long at; } cps[MAX];
   int n = 0;
@@ -116,23 +124,29 @@ tt_history_t random_walk(const char *format, const char *input, time_t date)
   struct timeval clock = { 1700000000, 0 };
   kernel_io_set_clock(&clock);
   kernel_trail_set_step_limit(steps);
-  cps[n].c = kernel_trail_checkpoint(), cps[n++].at = 0;
   size_t cap = 0;
+  tt_history_t r;
   do {
+    if (total == start)
+      cps[n].c = kernel_trail_checkpoint(), cps[n++].at = start;
     if (total == cap) {
       cap = 2 * cap + 1024;
       file_hashes = realloc(file_hashes, cap * sizeof *file_hashes);
       kernel_hashes = realloc(kernel_hashes, cap * sizeof *kernel_hashes);
     }
-    tt_run_engine(format, input, date);
-    file_hashes[total] = kernel_io_hash();
+    r = tt_run_engine(format, input, date);
+    file_hashes[total] = hashing ? kernel_io_hash() : 0;
     if (getenv("KERNEL_DUMP")) fprintf(stderr, "first run, step %ld\n", total), kernel_io_dump(stderr);
-    kernel_hashes[total++] = kernel_trail_hash();
+    kernel_hashes[total++] = hashing ? kernel_trail_hash() : 0;
   } while (kernel_trail_is_suspended());
 
   /* the state after [at] steps is checked at index [at - 1] */
-  for (int w = 0; w < walks && total > 1; w++) {
-    long target = rand() % total;
+  if (n == 0) {
+    fprintf(stderr, "walk: the document ends before step %ld\n", start);
+    return r;
+  }
+  for (int w = 0; w < walks; w++) {
+    long target = start + rand() % (total - start);
     while (cps[n - 1].at > target)
       kernel_trail_release(cps[--n].c);
     kernel_trail_backtrack(cps[n - 1].c);
@@ -149,7 +163,6 @@ tt_history_t random_walk(const char *format, const char *input, time_t date)
   }
 
   kernel_trail_backtrack(cps[n - 1].c);
-  tt_history_t r;
   long at = cps[n - 1].at;
   do r = step(format, input, date, at++);
   while (kernel_trail_is_suspended());

@@ -20,3 +20,28 @@ reads TECkit_CreateConverter mapping
 reads ubidi_setPara_78 embeddingLevels
 # A label allocated by graphite, not kernel memory
 reads gr_label_destroy label
+
+# Arrays whose elements are logged whole, with their stamps checked inline
+array mem eqtb hash save_stack nest input_stack param_stack buffer
+array str_pool str_start font_info native_text
+array input_file line_stack eof_seen grp_stack if_stack
+array source_filename_stack full_source_filename_stack
+array hyph_word hyph_list hyph_link
+array trie_l trie_r trie_c trie_o trie_hash trie_taken trie_trl trie_tro trie_trc
+array font_check font_size font_dsize font_params font_name font_area font_bc font_ec
+array font_glue font_used hyphen_char skew_char bchar_label font_bchar font_false_bchar
+array char_base width_base height_base depth_base italic_base lig_kern_base kern_base
+array exten_base param_base font_layout_engine font_mapping font_flags font_letter_space
+
+# The variables of at most 4 KB (8 KB in all) are copied at each checkpoint
+snapshot-up-to 4096
+
+# Releasing objects of the outside that live across checkpoints cannot be
+# undone: deferred while a checkpoint is live (deleteFont, free_ot_assembly,
+# pdf_close and pdf_release_obj release objects made in the same call)
+deferred pdf_files_close destroy_font_manager terminate_font_manager
+deferred deleteLayoutEngine TECkit_DisposeConverter
+
+# Static buffers of measure_native_node (xetex-ext.c), always reallocated
+# before use, and dangling between the calls
+transient advances positions glyphs
