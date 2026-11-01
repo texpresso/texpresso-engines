@@ -14,10 +14,13 @@
 # included by kernel.h, no longer declares in_initex_mode.
 #
 # With TRAIL=1, the kernel logs its mutations (polling the stop flag in
-# main_control and get_next), and the driver runs each document twice:
-# it takes a checkpoint, runs the document, backtracks and runs it again;
-# the outputs of the second run are compared with those of the reference
-# engine run twice.
+# main_control and get_next) and is resumable at the big_switch label of
+# main_control. The driver runs each document in steps of KERNEL_STEPS
+# passes there (1000), checkpointing every KERNEL_EVERY suspensions (50),
+# checks that backtracking to each checkpoint restores the kernel state
+# exactly (its hash), then backtracks to the start and runs the document
+# again, in steps; the outputs of this second run are compared with those
+# of the reference engine run twice.
 #
 #   tools/check-texpresso-kernel TEXPRESSO_DIR WORK_DIR DOC...
 #
@@ -28,7 +31,7 @@
 set -e
 
 if [ $# -lt 3 ]; then
-  sed -n '2,27s/^# \{0,1\}//p' "$0"; exit 2
+  sed -n '2,30s/^# \{0,1\}//p' "$0"; exit 2
 fi
 
 tools=$(cd "$(dirname "$0")" && pwd)
@@ -56,7 +59,7 @@ for f in "$src"/main/*.c; do
 done
 trail_flags=
 if [ "${TRAIL:-0}" = 1 ]; then
-  trail_flags="-trail $k/entries.c -poll main_control -poll get_next
+  trail_flags="-trail $k/entries.c -resume main_control:big_switch -poll main_control -poll get_next
     -annotations $tools/texpresso-xetex.trail"
   sed -i 's/tt_run_engine("texpresso.fmt", primary_document, build_date)/run_twice("texpresso.fmt", primary_document, build_date)/' \
     "$k/main/main.c"
@@ -64,18 +67,50 @@ if [ "${TRAIL:-0}" = 1 ]; then
     "$k/main/main.c"
   cat > "$k/main/run_twice.c" <<'EOF2'
 #include <stdio.h>
+#include <stdlib.h>
 #include "kernel.h"
 #include "kernel_trail.h"
 
+/* Run the document in steps of KERNEL_STEPS, taking a checkpoint and a
+   hash of the kernel state every KERNEL_EVERY suspensions; at the end,
+   backtrack to each checkpoint and check the hash, then backtrack to the
+   start and run the document again, in steps. */
 tt_history_t run_twice(const char *format, const char *input, time_t date)
 {
-  kernel_checkpoint_t c = kernel_trail_checkpoint();
+  const char *e = getenv("KERNEL_STEPS");
+  long steps = e ? atol(e) : 1000;
+  e = getenv("KERNEL_EVERY");
+  int every = e ? atoi(e) : 50;
+  enum { MAX = 1024 };
+  static kernel_checkpoint_t cps[MAX];
+  static unsigned long long hashes[MAX];
+  int n = 0, suspensions = 0, bad = 0;
+
+  kernel_checkpoint_t start = kernel_trail_checkpoint();
+  kernel_trail_set_step_limit(steps);
   tt_run_engine(format, input, date);
-  fprintf(stderr, "trail: %zu entries, %zu words logged\n",
-          kernel_trail_length(), kernel_trail_logged());
-  kernel_trail_backtrack(c);
-  kernel_trail_release(c);
-  return tt_run_engine(format, input, date);
+  while (kernel_trail_is_suspended()) {
+    if (++suspensions % every == 0 && n < MAX) {
+      cps[n] = kernel_trail_checkpoint();
+      hashes[n++] = kernel_trail_hash();
+    }
+    tt_run_engine(format, input, date);
+  }
+  size_t length = kernel_trail_length();
+  for (int k = n - 1; k >= 0; k--) {
+    kernel_trail_backtrack(cps[k]);
+    if (kernel_trail_hash() != hashes[k] || !kernel_trail_is_suspended())
+      bad++;
+  }
+  fprintf(stderr, "trail: %d suspensions, %d checkpoints, %d bad restores, %zu entries\n",
+          suspensions, n, bad, length);
+  kernel_trail_backtrack(start);
+  kernel_trail_release(start);
+  /* the second run is in steps too, without checkpoints */
+  tt_history_t r = tt_run_engine(format, input, date);
+  while (kernel_trail_is_suspended())
+    r = tt_run_engine(format, input, date);
+  return r;
 }
 EOF2
 fi
