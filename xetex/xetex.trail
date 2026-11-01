@@ -45,3 +45,9 @@ deferred deleteLayoutEngine TECkit_DisposeConverter
 # Static buffers of measure_native_node (xetex-ext.c), always reallocated
 # before use, and dangling between the calls
 transient advances positions glyphs
+
+# The string pool grows from pool_ptr, each store followed by the increment.
+# Not the stacks of TeX (save_stack, input_stack, param_stack, nest, buffer):
+# they are written above their top before it is raised, as saved(0) before
+# scan_spec, and a checkpoint can be taken at a poll in between (get_next).
+stack str_pool pool_ptr
