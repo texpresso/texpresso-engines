@@ -16,6 +16,7 @@
 #include <sys/time.h>
 #include <time.h>
 #include <signal.h>
+#include <malloc.h>
 #include <ucontext.h>
 #include "kernel_trail.h"
 #include "kernel_io.h"
@@ -91,6 +92,20 @@ static int finish(void)
   if (!kernel_trail_exited(&status))
     fprintf(stderr, "walk: the kernel returned without exiting\n");
   return status;
+}
+
+/* KERNEL_STATS=1: the memory after the first run */
+static void stats(void)
+{
+  kernel_trail_stats(stderr);
+  struct mallinfo2 m = mallinfo2();
+  fprintf(stderr, "libc heap: %.1f MB in use, %.1f MB mapped\n",
+          m.uordblks / 1048576.0, m.hblkhd / 1048576.0);
+  FILE *f = fopen("/proc/self/status", "r");
+  char line[256];
+  while (f && fgets(line, sizeof line, f))
+    if (!strncmp(line, "VmRSS", 5) || !strncmp(line, "VmHWM", 5)) fputs(line, stderr);
+  if (f) fclose(f);
 }
 
 /* KERNEL_PROFILE=FILE: the program counter every millisecond of CPU time,
@@ -172,6 +187,7 @@ int main(int argc, char **argv)
     kernel_hashes[total] = hashing ? kernel_trail_hash() : 0;
     dump(total++, "first");
   } while (kernel_trail_is_suspended());
+  if (getenv("KERNEL_STATS")) stats();
 
   /* the state after [at] steps is checked at index [at - 1] */
   if (n == 0) {
