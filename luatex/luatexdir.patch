@@ -34,3 +34,15 @@
      /*tex more libraries will be loaded later */
  #ifdef LUATEX_HARFBUZZ_ENABLED
      { "luaharfbuzz", luaopen_luaharfbuzz },
+--- a/lpeg.c	2026-11-02 14:50:53.153860904 +0900
++++ b/lpeg.c	2026-11-02 14:51:12.287090165 +0900
+@@ -3350,6 +3350,9 @@
+ #if defined(__aarch64__) && defined(LuajitTeX)
+   capture = (Capture *)lua_newuserdata(L, sizeof(Capture)*INITCAPSIZE);
+ #else
++  /* commode: zeroed, as its padding is copied into a userdata when it
++     grows (doublecap), which the kernel hash would see */
++  memset(capture, 0, sizeof capture);
+   lua_pushlightuserdata(L, capture);  /* initialize caplistidx */
+ #endif
+   lua_getuservalue(L, 1);  /* initialize penvidx */

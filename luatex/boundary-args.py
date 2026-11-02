@@ -62,7 +62,8 @@ for c in cc:
             if os.path.dirname(f) == lua_src: f = os.path.join(lua_copy, os.path.basename(f))
         if f.endswith('/luatexdir/luatex.c'): flags += ['-D', 'main=luatex_main']
         p = os.path.join(patched, os.path.basename(f))
-        if f.endswith(('/luatexdir/tex/maincontrol.c', '/luatexdir/lua/luastuff.c')) and os.path.exists(p):
+        if f.endswith(('/luatexdir/tex/maincontrol.c', '/luatexdir/lua/luastuff.c',
+                       '/luatexdir/luapeg/lpeg.c')) and os.path.exists(p):
             # the quoted includes of the original directory
             flags = ['-iquote', os.path.dirname(f)] + flags; f = p
     (groups if kernel_unit(f) else outside).setdefault(tuple(flags), []).append(f)

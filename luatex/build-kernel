@@ -13,8 +13,9 @@
 # - lua53.patch: the state of the Lua threads (lua_State, CallInfo, the
 #   stacks) in volatile blocks, whose stores are not logged, and TValues
 #   copied without their padding;
-# - luatexdir.patch: the big_switch label, and an empty ffi library (no
-#   luaffi, for wasm).
+# - luatexdir.patch: the big_switch label, an empty ffi library (no
+#   luaffi, for wasm), and LPeg's capture array zeroed (its padding is
+#   copied into the Lua heap).
 # The annotations are luatex.trail. Run the walk with the system TeX Live
 # (texlive-env.sh) and a format made by the build:
 #   OUT_DIR/luatex -ini -jobname=lualatex -progname=lualatex lualatex.ini
@@ -28,7 +29,8 @@ L=$(cd "$1" && pwd); B=$L/build
 mkdir -p "$2"; K=$(cd "$2" && pwd)
 rm -rf "$K/src" "$K/obj" "$K/patched"; mkdir -p "$K/src" "$K/obj" "$K/patched"
 cp -r "$L/source/libs/lua53/lua53-src/src" "$K/patched/lua53"
-cp "$L/source/texk/web2c/luatexdir/tex/maincontrol.c" "$L/source/texk/web2c/luatexdir/lua/luastuff.c" "$K/patched/"
+cp "$L/source/texk/web2c/luatexdir/tex/maincontrol.c" "$L/source/texk/web2c/luatexdir/lua/luastuff.c" \
+  "$L/source/texk/web2c/luatexdir/luapeg/lpeg.c" "$K/patched/"
 (cd "$K/patched" && patch -s -p1 < "$T/lua53.patch" && patch -s -p1 < "$T/luatexdir.patch")
 (cd "$C" && dune build bin/boundary_main.exe)
 WALK=1 PATCHED=$K/patched python3 "$T/boundary-args.py" "$B" > "$K/args.txt"
