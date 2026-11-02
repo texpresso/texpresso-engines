@@ -7,7 +7,9 @@
    KERNEL_HASH=0) and taking a checkpoint at the end; the first checkpoint
    is taken after KERNEL_START steps (1). Finally, run to the end and
    commit the files of this last run. The kernel's exit ends a step, by
-   kernel_trail_exit; the driver then exits with its status. */
+   kernel_trail_exit; the driver then exits with its status.
+   KERNEL_KEEP=K: at most K live checkpoints, older ones dropped first (see
+   thin). */
 #define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
@@ -66,8 +68,48 @@ static void dump(long at, const char *run)
   fclose(f);
 }
 
+/* The live checkpoints, in the order of their steps */
+enum { MAX = 4096 };
+static struct { kernel_checkpoint_t c; long at; } cps[MAX];
+static int n, keep;
+
+/* Drop checkpoints while more than [keep] are live: the one, neither the
+   first nor the last, whose loss makes the smallest gap for its age, so
+   that the gaps grow with the distance to the last */
+static void thin(void)
+{
+  while (keep >= 2 && n > keep) {
+    int best = 1;
+    double score = 0;
+    for (int i = 1; i < n - 1; i++) {
+      double s = (double)(cps[i + 1].at - cps[i - 1].at) / (cps[n - 1].at - cps[i].at + 1);
+      if (i == 1 || s < score) best = i, score = s;
+    }
+    kernel_trail_drop(cps[best].c);
+    for (int i = best; i < n - 1; i++) cps[i].c = cps[i + 1].c - 1, cps[i].at = cps[i + 1].at;
+    n--;
+  }
+}
+
+static void take(long at)
+{
+  cps[n].c = kernel_trail_checkpoint(), cps[n++].at = at;
+  thin();
+}
+
+/* The stack below the driver, cleared before each step: the kernel copies
+   uninitialized bytes from it (the padding of structures) into its memory,
+   which the hash would see; what the driver ran before (checkpoints
+   dropped or not) would change them */
+__attribute__((noinline)) static void scrub(void)
+{
+  volatile char b[1 << 18];
+  memset((char *)b, 0, sizeof b);
+}
+
 __attribute__((noinline)) static int step(long at)
 {
+  scrub();
   int r = luatex_main(argc_, argv_);
   if (hashing && at < total && kernel_io_hash() != file_hashes[at]) {
     fprintf(stderr, "walk: the files differ at step %ld\n", at);
@@ -157,9 +199,8 @@ int main(int argc, char **argv)
   long start = e ? atol(e) : 1;
   e = getenv("KERNEL_EVERY");
   long every = e ? atol(e) : 0;
-  enum { MAX = 4096 };
-  static struct { kernel_checkpoint_t c; long at; } cps[MAX];
-  int n = 0;
+  e = getenv("KERNEL_KEEP");
+  keep = e ? atoi(e) : 0;
 
   struct timeval clock = { 1700000000, 0 };
   kernel_io_set_clock(&clock);
@@ -169,7 +210,7 @@ int main(int argc, char **argv)
     /* KERNEL_EVERY=K: also a checkpoint every K steps after the first,
        while there is room */
     if (total == start || (every && total > start && (total - start) % every == 0 && n < MAX))
-      cps[n].c = kernel_trail_checkpoint(), cps[n++].at = total;
+      take(total);
     if (total == cap) {
       cap = 2 * cap + 1024;
       file_hashes = realloc(file_hashes, cap * sizeof *file_hashes);
@@ -207,7 +248,7 @@ int main(int argc, char **argv)
       }
     }
     if (n < MAX)
-      cps[n].c = kernel_trail_checkpoint(), cps[n++].at = target;
+      take(target);
     if (getenv("KERNEL_VERBOSE"))
       fprintf(stderr, "walk %d: to step %ld, from step %ld\n", w, target, cps[n - 2].at);
   }
