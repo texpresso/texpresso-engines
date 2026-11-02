@@ -1,11 +1,12 @@
 #!/bin/sh
 # Compile the runtime, the walk driver and the shims of a kernel made by
 # build-kernel, and link it: tools/luatex/relink LUATEX_DIR OUT_DIR
+# (with the TRAIL_CFLAGS of the build)
 set -e
 T=$(cd "$(dirname "$0")" && pwd); C=$(cd "$T/../.." && pwd)
 B=$(cd "$1" && pwd)/build; K=$2
-for r in kernel_trail kernel_io; do gcc -std=gnu11 -O2 -g -c "$C/runtime/$r.c" -o "$K/$r.o"; done
-gcc -std=gnu11 -O2 -Wall -I "$C/runtime" -c "$T/walk.c" -o "$K/walk.o"
+for r in kernel_trail kernel_io; do gcc -std=gnu11 -O2 -g $TRAIL_CFLAGS -c "$C/runtime/$r.c" -o "$K/$r.o"; done
+gcc -std=gnu11 -O2 -Wall $TRAIL_CFLAGS -I "$C/runtime" -c "$T/walk.c" -o "$K/walk.o"
 gcc -std=gnu11 -O2 -Wall -I "$C/runtime" -c "$T/kpse-io.c" -o "$K/kpse-io.o"
 W=$B/texk/web2c
 gcc -o "$K/luatex" -Wl,--export-dynamic "$K"/obj/*.o "$K/prims.o" "$K/entries.o" \

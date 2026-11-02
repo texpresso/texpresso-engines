@@ -21,7 +21,8 @@
 #   OUT_DIR/luatex -ini -jobname=lualatex -progname=lualatex lualatex.ini
 # then, for a document, OUT_DIR/luatex --fmt=lualatex.fmt
 # --output-format=dvi -progname=lualatex DOC.tex, with the variables of
-# walk.c (KERNEL_STEPS, KERNEL_WALKS...).
+# walk.c (KERNEL_STEPS, KERNEL_WALKS...). TRAIL_CFLAGS are given to the
+# compiles of the kernel and the runtime, as -DKERNEL_TRAIL_GEN_BITS=16.
 set -e
 if [ $# -ne 2 ]; then sed -n '2,26s/^# \{0,1\}//p' "$0"; exit 2; fi
 T=$(cd "$(dirname "$0")" && pwd); C=$(cd "$T/../.." && pwd)
@@ -43,7 +44,7 @@ echo "boundary: $(ls "$K/src" | wc -l) units"
 for f in "$K"/src/*.c; do
   # without __GNUC__, glibc maps readdir to readdir64 by a macro: struct
   # dirent64 has the layout of struct dirent, but gcc 14 rejects the types
-  gcc -std=gnu11 -O2 -w -Wno-error=incompatible-pointer-types -fno-stack-protector -I "$C/runtime" \
+  gcc -std=gnu11 -O2 -w -Wno-error=incompatible-pointer-types -fno-stack-protector $TRAIL_CFLAGS -I "$C/runtime" \
     -c "$f" -o "$K/obj/$(basename "$f" .c).o" 2>> "$K/compile.txt" &
   while [ "$(jobs -r | wc -l)" -ge 16 ]; do sleep 0.1; done
 done; wait

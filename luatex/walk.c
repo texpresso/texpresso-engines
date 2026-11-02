@@ -91,9 +91,20 @@ static void thin(void)
   }
 }
 
+/* A checkpoint the trail dropped, packing them */
+static void dropped(kernel_checkpoint_t c)
+{
+  int i = 0;
+  while (i < n && cps[i].c != c) i++;
+  for (; i < n - 1; i++) cps[i].c = cps[i + 1].c - 1, cps[i].at = cps[i + 1].at;
+  n--;
+}
+
 static void take(long at)
 {
-  cps[n].c = kernel_trail_checkpoint(), cps[n++].at = at;
+  /* which may drop some */
+  kernel_checkpoint_t c = kernel_trail_checkpoint();
+  cps[n].c = c, cps[n++].at = at;
   thin();
 }
 
@@ -136,7 +147,7 @@ static int finish(void)
   return status;
 }
 
-/* KERNEL_STATS=1: the memory after the first run */
+/* KERNEL_STATS=1: the memory after the first run (2: and after the walks) */
 static void stats(void)
 {
   kernel_trail_stats(stderr);
@@ -205,6 +216,7 @@ int main(int argc, char **argv)
   struct timeval clock = { 1700000000, 0 };
   kernel_io_set_clock(&clock);
   kernel_trail_set_step_limit(steps);
+  kernel_trail_on_drop(dropped);
   size_t cap = 0;
   do {
     /* KERNEL_EVERY=K: also a checkpoint every K steps after the first,
@@ -261,6 +273,8 @@ int main(int argc, char **argv)
     fprintf(stderr, "walk: the last run took %ld steps, not %ld\n", at, total);
     mismatches++;
   }
+  /* KERNEL_STATS=2: also after the walks */
+  if (getenv("KERNEL_STATS") && atoi(getenv("KERNEL_STATS")) == 2) stats();
   kernel_trail_release(cps[0].c);
   fprintf(stderr, "walk: %ld steps, %d walks, %d mismatches of the files, %d of the kernel\n",
           total, walks, mismatches, kernel_mismatches);
