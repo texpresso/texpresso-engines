@@ -1,0 +1,580 @@
+diff -ru a/lua53/lapi.c b/lua53/lapi.c
+--- a/lua53/lapi.c	2026-11-02 11:34:26.072987880 +0900
++++ b/lua53/lapi.c	2026-11-02 11:34:26.074227258 +0900
+@@ -175,7 +175,7 @@
+   if (idx >= 0) {
+     api_check(L, idx <= L->stack_last - (func + 1), "new top too large");
+     while (L->top < (func + 1) + idx)
+-      setnilvalue(L->top++);
++      setnilvalue_s(L->top++);
+     L->top = (func + 1) + idx;
+   }
+   else {
+@@ -449,7 +449,7 @@
+ 
+ LUA_API void lua_pushnil (lua_State *L) {
+   lua_lock(L);
+-  setnilvalue(L->top);
++  setnilvalue_s(L->top);
+   api_incr_top(L);
+   lua_unlock(L);
+ }
+@@ -457,7 +457,7 @@
+ 
+ LUA_API void lua_pushnumber (lua_State *L, lua_Number n) {
+   lua_lock(L);
+-  setfltvalue(L->top, n);
++  setfltvalue_s(L->top, n);
+   api_incr_top(L);
+   lua_unlock(L);
+ }
+@@ -465,7 +465,7 @@
+ 
+ LUA_API void lua_pushinteger (lua_State *L, lua_Integer n) {
+   lua_lock(L);
+-  setivalue(L->top, n);
++  setivalue_s(L->top, n);
+   api_incr_top(L);
+   lua_unlock(L);
+ }
+@@ -491,7 +491,7 @@
+ LUA_API const char *lua_pushstring (lua_State *L, const char *s) {
+   lua_lock(L);
+   if (s == NULL)
+-    setnilvalue(L->top);
++    setnilvalue_s(L->top);
+   else {
+     TString *ts;
+     ts = luaS_new(L, s);
+@@ -532,7 +532,7 @@
+ LUA_API void lua_pushcclosure (lua_State *L, lua_CFunction fn, int n) {
+   lua_lock(L);
+   if (n == 0) {
+-    setfvalue(L->top, fn);
++    setfvalue_s(L->top, fn);
+     api_incr_top(L);
+   }
+   else {
+@@ -546,7 +546,7 @@
+       setobj2n(L, &cl->upvalue[n], L->top + n);
+       /* does not need barrier because closure is white */
+     }
+-    setclCvalue(L, L->top, cl);
++    setclCvalue_s(L, L->top, cl);
+     api_incr_top(L);
+     luaC_checkGC(L);
+   }
+@@ -556,7 +556,7 @@
+ 
+ LUA_API void lua_pushboolean (lua_State *L, int b) {
+   lua_lock(L);
+-  setbvalue(L->top, (b != 0));  /* ensure that true is 1 */
++  setbvalue_s(L->top, (b != 0));  /* ensure that true is 1 */
+   api_incr_top(L);
+   lua_unlock(L);
+ }
+@@ -564,7 +564,7 @@
+ 
+ LUA_API void lua_pushlightuserdata (lua_State *L, void *p) {
+   lua_lock(L);
+-  setpvalue(L->top, p);
++  setpvalue_s(L->top, p);
+   api_incr_top(L);
+   lua_unlock(L);
+ }
+@@ -572,7 +572,7 @@
+ 
+ LUA_API int lua_pushthread (lua_State *L) {
+   lua_lock(L);
+-  setthvalue(L, L->top, L);
++  setthvalue_s(L, L->top, L);
+   api_incr_top(L);
+   lua_unlock(L);
+   return (G(L)->mainthread == L);
+@@ -635,7 +635,7 @@
+     api_incr_top(L);
+   }
+   else {
+-    setivalue(L->top, n);
++    setivalue_s(L->top, n);
+     api_incr_top(L);
+     luaV_finishget(L, t, L->top - 1, L->top - 1, slot);
+   }
+@@ -685,7 +685,7 @@
+   Table *t;
+   lua_lock(L);
+   t = luaH_new(L);
+-  sethvalue(L, L->top, t);
++  sethvalue_s(L, L->top, t);
+   api_incr_top(L);
+   if (narray > 0 || nrec > 0)
+     luaH_resize(L, t, narray, nrec);
+@@ -712,7 +712,7 @@
+       break;
+   }
+   if (mt != NULL) {
+-    sethvalue(L, L->top, mt);
++    sethvalue_s(L, L->top, mt);
+     api_incr_top(L);
+     res = 1;
+   }
+@@ -789,7 +789,7 @@
+   if (luaV_fastset(L, t, n, slot, luaH_getint, L->top - 1))
+     L->top--;  /* pop value */
+   else {
+-    setivalue(L->top, n);
++    setivalue_s(L->top, n);
+     api_incr_top(L);
+     luaV_finishset(L, t, L->top - 1, L->top - 2, slot);
+     L->top -= 2;  /* pop value and key */
+@@ -1185,7 +1185,7 @@
+   Udata *u;
+   lua_lock(L);
+   u = luaS_newudata(L, size);
+-  setuvalue(L, L->top, u);
++  setuvalue_s(L, L->top, u);
+   api_incr_top(L);
+   luaC_checkGC(L);
+   lua_unlock(L);
+diff -ru a/lua53/ldo.c b/lua53/ldo.c
+--- a/lua53/ldo.c	2026-11-02 11:34:26.091090276 +0900
++++ b/lua53/ldo.c	2026-11-02 11:34:26.092302468 +0900
+@@ -180,8 +180,9 @@
+   lua_assert(newsize <= LUAI_MAXSTACK || newsize == ERRORSTACKSIZE);
+   lua_assert(L->stack_last - L->stack == L->stacksize - EXTRA_STACK);
+   luaM_reallocvector(L, L->stack, L->stacksize, newsize, TValue);
++  luai_volatile(L->stack);
+   for (; lim < newsize; lim++)
+-    setnilvalue(L->stack + lim); /* erase new segment */
++    setnilvalue_s(L->stack + lim); /* erase new segment */
+   L->stacksize = newsize;
+   L->stack_last = L->stack + newsize - EXTRA_STACK;
+   correctstack(L, oldstack);
+@@ -299,10 +300,10 @@
+   base = L->top;  /* final position of first argument */
+   for (i = 0; i < nfixargs && i < actual; i++) {
+     setobjs2s(L, L->top++, fixed + i);
+-    setnilvalue(fixed + i);  /* erase original copy (for GC) */
++    setnilvalue_s(fixed + i);  /* erase original copy (for GC) */
+   }
+   for (; i < nfixargs; i++)
+-    setnilvalue(L->top++);  /* complete missing arguments */
++    setnilvalue_s(L->top++);  /* complete missing arguments */
+   return base;
+ }
+ 
+@@ -358,7 +359,7 @@
+         for (i = 0; i < nres; i++)  /* move all results to correct place */
+           setobjs2s(L, res + i, firstResult + i);
+         for (; i < wanted; i++)  /* complete wanted number of results */
+-          setnilvalue(res + i);
++          setnilvalue_s(res + i);
+       }
+       break;
+     }
+@@ -447,7 +448,7 @@
+         base = adjust_varargs(L, p, n);
+       else {  /* non vararg function */
+         for (; n < p->numparams; n++)
+-          setnilvalue(L->top++);  /* complete missing arguments */
++          setnilvalue_s(L->top++);  /* complete missing arguments */
+         base = func + 1;
+       }
+       ci = next_ci(L);  /* now 'enter' new function */
+diff -ru a/lua53/lobject.h b/lua53/lobject.h
+--- a/lua53/lobject.h	2026-11-02 11:34:26.109199988 +0900
++++ b/lua53/lobject.h	2026-11-02 11:34:26.110076271 +0900
+@@ -256,8 +256,11 @@
+ 
+ 
+ 
++/* commode: the fields, not the padding, which is garbage in the TValues
++   of the C stack: the hash of the state compares the replays */
+ #define setobj(L,obj1,obj2) \
+-	{ TValue *io1=(obj1); *io1 = *(obj2); \
++	{ TValue *io1=(obj1); const TValue *io2=(obj2); \
++	  io1->value_ = io2->value_; io1->tt_ = io2->tt_; \
+ 	  (void)L; checkliveness(L,io1); }
+ 
+ 
+@@ -279,7 +282,58 @@
+ #define setsvalue2n	setsvalue
+ 
+ /* to table (define it as an expression to be used in macros) */
+-#define setobj2t(L,o1,o2)  ((void)L, *(o1)=*(o2), checkliveness(L,(o1)))
++/* commode: its arguments have no side effects */
++#define setobj2t(L,o1,o2)  ((void)L, (o1)->value_ = (o2)->value_, (o1)->tt_ = (o2)->tt_)
++
++
++/*
++** commode: the stores into the stacks go through StackValue, a TValue
++** that the trail does not log (annotation [untracked StackValue]): the
++** stacks are volatile blocks (luai_volatile), copied at each checkpoint
++*/
++typedef struct StackValue { TValuefields; } StackValue;
++#define stk_(o)	((StackValue *)(o))
++
++#undef setobjs2s
++#undef setobj2s
++#undef setsvalue2s
++#undef sethvalue2s
++#define setobjs2s(L,o1,o2) \
++	{ StackValue *io1=stk_(o1); const TValue *io2=(o2); \
++	  io1->value_ = io2->value_; io1->tt_ = io2->tt_; (void)L; }
++#define setobj2s	setobjs2s
++#define setsvalue2s(L,obj,x) \
++  { StackValue *io = stk_(obj); TString *x_ = (x); \
++    val_(io).gc = obj2gco(x_); settt_(io, ctb(x_->tt)); (void)L; }
++#define sethvalue2s(L,obj,x) \
++  { StackValue *io = stk_(obj); Table *x_ = (x); \
++    val_(io).gc = obj2gco(x_); settt_(io, ctb(LUA_TTABLE)); (void)L; }
++
++#define setfltvalue_s(obj,x) \
++  { StackValue *io=stk_(obj); val_(io).n=(x); settt_(io, LUA_TNUMFLT); }
++#define setivalue_s(obj,x) \
++  { StackValue *io=stk_(obj); val_(io).i=(x); settt_(io, LUA_TNUMINT); }
++#define setnilvalue_s(obj) settt_(stk_(obj), LUA_TNIL)
++#define setfvalue_s(obj,x) \
++  { StackValue *io=stk_(obj); val_(io).f=(x); settt_(io, LUA_TLCF); }
++#define setpvalue_s(obj,x) \
++  { StackValue *io=stk_(obj); val_(io).p=(x); settt_(io, LUA_TLIGHTUSERDATA); }
++#define setbvalue_s(obj,x) \
++  { StackValue *io=stk_(obj); val_(io).b=(x); settt_(io, LUA_TBOOLEAN); }
++#define setsvalue_s(L,obj,x) setsvalue2s(L,obj,x)
++#define sethvalue_s(L,obj,x) sethvalue2s(L,obj,x)
++#define setuvalue_s(L,obj,x) \
++  { StackValue *io = stk_(obj); Udata *x_ = (x); \
++    val_(io).gc = obj2gco(x_); settt_(io, ctb(LUA_TUSERDATA)); (void)L; }
++#define setthvalue_s(L,obj,x) \
++  { StackValue *io = stk_(obj); lua_State *x_ = (x); \
++    val_(io).gc = obj2gco(x_); settt_(io, ctb(LUA_TTHREAD)); (void)L; }
++#define setclLvalue_s(L,obj,x) \
++  { StackValue *io = stk_(obj); LClosure *x_ = (x); \
++    val_(io).gc = obj2gco(x_); settt_(io, ctb(LUA_TLCL)); (void)L; }
++#define setclCvalue_s(L,obj,x) \
++  { StackValue *io = stk_(obj); CClosure *x_ = (x); \
++    val_(io).gc = obj2gco(x_); settt_(io, ctb(LUA_TCCL)); (void)L; }
+ 
+ 
+ 
+diff -ru a/lua53/lstate.c b/lua53/lstate.c
+--- a/lua53/lstate.c	2026-11-02 11:34:26.114482371 +0900
++++ b/lua53/lstate.c	2026-11-02 11:34:26.115250662 +0900
+@@ -107,6 +107,7 @@
+ 
+ CallInfo *luaE_extendCI (lua_State *L) {
+   CallInfo *ci = luaM_new(L, CallInfo);
++  luai_volatile(ci);
+   lua_assert(L->ci->next == NULL);
+   L->ci->next = ci;
+   ci->previous = L->ci;
+@@ -152,9 +153,10 @@
+   int i; CallInfo *ci;
+   /* initialize stack array */
+   L1->stack = luaM_newvector(L, BASIC_STACK_SIZE, TValue);
++  luai_volatile(L1->stack);
+   L1->stacksize = BASIC_STACK_SIZE;
+   for (i = 0; i < BASIC_STACK_SIZE; i++)
+-    setnilvalue(L1->stack + i);  /* erase new stack */
++    setnilvalue_s(L1->stack + i);  /* erase new stack */
+   L1->top = L1->stack;
+   L1->stack_last = L1->stack + L1->stacksize - EXTRA_STACK;
+   /* initialize first ci */
+@@ -259,13 +261,14 @@
+   luaC_checkGC(L);
+   /* create new thread */
+   L1 = &cast(LX *, luaM_newobject(L, LUA_TTHREAD, sizeof(LX)))->l;
++  luai_volatile(L1);
+   L1->marked = luaC_white(g);
+   L1->tt = LUA_TTHREAD;
+   /* link it on list 'allgc' */
+   L1->next = g->allgc;
+   g->allgc = obj2gco(L1);
+   /* anchor it on L stack */
+-  setthvalue(L, L->top, L1);
++  setthvalue_s(L, L->top, L1);
+   api_incr_top(L);
+   preinit_thread(L1, g);
+   L1->hookmask = L->hookmask;
+@@ -298,6 +301,7 @@
+   global_State *g;
+   LG *l = cast(LG *, (*f)(ud, NULL, LUA_TTHREAD, sizeof(LG)));
+   if (l == NULL) return NULL;
++  luai_volatile(l);
+   L = &l->l.l;
+   g = &l->g;
+   L->next = NULL;
+diff -ru a/lua53/lstate.h b/lua53/lstate.h
+--- a/lua53/lstate.h	2026-11-02 11:34:26.116467699 +0900
++++ b/lua53/lstate.h	2026-11-02 11:34:26.117214307 +0900
+@@ -10,6 +10,16 @@
+ #include "lua.h"
+ 
+ #include "lobject.h"
++
++/* commode: the blocks of the state of a thread, whose stores the trail
++   does not log (the lua_State, its CallInfos and its stack), are copied
++   at each checkpoint */
++#if defined(KERNEL_TRAIL_VOLATILE)
++void kernel_trail_volatile (void *p);
++#define luai_volatile(p)	kernel_trail_volatile(p)
++#else
++#define luai_volatile(p)	((void)0)
++#endif
+ #include "ltm.h"
+ #include "lzio.h"
+ 
+diff -ru a/lua53/lvm.c b/lua53/lvm.c
+--- a/lua53/lvm.c	2026-11-02 11:34:26.126372386 +0900
++++ b/lua53/lvm.c	2026-11-02 11:34:26.127087863 +0900
+@@ -521,15 +521,15 @@
+       Table *h = hvalue(rb);
+       tm = fasttm(L, h->metatable, TM_LEN);
+       if (tm) break;  /* metamethod? break switch to call it */
+-      setivalue(ra, luaH_getn(h));  /* else primitive len */
++      setivalue_s(ra, luaH_getn(h));  /* else primitive len */
+       return;
+     }
+     case LUA_TSHRSTR: {
+-      setivalue(ra, tsvalue(rb)->shrlen);
++      setivalue_s(ra, tsvalue(rb)->shrlen);
+       return;
+     }
+     case LUA_TLNGSTR: {
+-      setivalue(ra, tsvalue(rb)->u.lnglen);
++      setivalue_s(ra, tsvalue(rb)->u.lnglen);
+       return;
+     }
+     default: {  /* try metamethod */
+@@ -636,7 +636,7 @@
+   int i;
+   LClosure *ncl = luaF_newLclosure(L, nup);
+   ncl->p = p;
+-  setclLvalue(L, ra, ncl);  /* anchor new closure in stack */
++  setclLvalue_s(L, ra, ncl);  /* anchor new closure in stack */
+   for (i = 0; i < nup; i++) {  /* fill in its upvalues */
+     if (uv[i].instack)  /* upvalue refers to local variable? */
+       ncl->upvals[i] = luaF_findupval(L, base + uv[i].idx);
+@@ -817,14 +817,14 @@
+         vmbreak;
+       }
+       vmcase(OP_LOADBOOL) {
+-        setbvalue(ra, GETARG_B(i));
++        setbvalue_s(ra, GETARG_B(i));
+         if (GETARG_C(i)) ci->u.l.savedpc++;  /* skip next instruction (if C) */
+         vmbreak;
+       }
+       vmcase(OP_LOADNIL) {
+         int b = GETARG_B(i);
+         do {
+-          setnilvalue(ra++);
++          setnilvalue_s(ra++);
+         } while (b--);
+         vmbreak;
+       }
+@@ -868,7 +868,7 @@
+         int b = GETARG_B(i);
+         int c = GETARG_C(i);
+         Table *t = luaH_new(L);
+-        sethvalue(L, ra, t);
++        sethvalue_s(L, ra, t);
+         if (b != 0 || c != 0)
+           luaH_resize(L, t, luaO_fb2int(b), luaO_fb2int(c));
+         checkGC(L, ra + 1);
+@@ -892,10 +892,10 @@
+         lua_Number nb; lua_Number nc;
+         if (ttisinteger(rb) && ttisinteger(rc)) {
+           lua_Integer ib = ivalue(rb); lua_Integer ic = ivalue(rc);
+-          setivalue(ra, intop(+, ib, ic));
++          setivalue_s(ra, intop(+, ib, ic));
+         }
+         else if (tonumber(rb, &nb) && tonumber(rc, &nc)) {
+-          setfltvalue(ra, luai_numadd(L, nb, nc));
++          setfltvalue_s(ra, luai_numadd(L, nb, nc));
+         }
+         else { Protect(luaT_trybinTM(L, rb, rc, ra, TM_ADD)); }
+         vmbreak;
+@@ -906,10 +906,10 @@
+         lua_Number nb; lua_Number nc;
+         if (ttisinteger(rb) && ttisinteger(rc)) {
+           lua_Integer ib = ivalue(rb); lua_Integer ic = ivalue(rc);
+-          setivalue(ra, intop(-, ib, ic));
++          setivalue_s(ra, intop(-, ib, ic));
+         }
+         else if (tonumber(rb, &nb) && tonumber(rc, &nc)) {
+-          setfltvalue(ra, luai_numsub(L, nb, nc));
++          setfltvalue_s(ra, luai_numsub(L, nb, nc));
+         }
+         else { Protect(luaT_trybinTM(L, rb, rc, ra, TM_SUB)); }
+         vmbreak;
+@@ -920,10 +920,10 @@
+         lua_Number nb; lua_Number nc;
+         if (ttisinteger(rb) && ttisinteger(rc)) {
+           lua_Integer ib = ivalue(rb); lua_Integer ic = ivalue(rc);
+-          setivalue(ra, intop(*, ib, ic));
++          setivalue_s(ra, intop(*, ib, ic));
+         }
+         else if (tonumber(rb, &nb) && tonumber(rc, &nc)) {
+-          setfltvalue(ra, luai_nummul(L, nb, nc));
++          setfltvalue_s(ra, luai_nummul(L, nb, nc));
+         }
+         else { Protect(luaT_trybinTM(L, rb, rc, ra, TM_MUL)); }
+         vmbreak;
+@@ -933,7 +933,7 @@
+         TValue *rc = RKC(i);
+         lua_Number nb; lua_Number nc;
+         if (tonumber(rb, &nb) && tonumber(rc, &nc)) {
+-          setfltvalue(ra, luai_numdiv(L, nb, nc));
++          setfltvalue_s(ra, luai_numdiv(L, nb, nc));
+         }
+         else { Protect(luaT_trybinTM(L, rb, rc, ra, TM_DIV)); }
+         vmbreak;
+@@ -943,7 +943,7 @@
+         TValue *rc = RKC(i);
+         lua_Integer ib; lua_Integer ic;
+         if (tointeger(rb, &ib) && tointeger(rc, &ic)) {
+-          setivalue(ra, intop(&, ib, ic));
++          setivalue_s(ra, intop(&, ib, ic));
+         }
+         else { Protect(luaT_trybinTM(L, rb, rc, ra, TM_BAND)); }
+         vmbreak;
+@@ -953,7 +953,7 @@
+         TValue *rc = RKC(i);
+         lua_Integer ib; lua_Integer ic;
+         if (tointeger(rb, &ib) && tointeger(rc, &ic)) {
+-          setivalue(ra, intop(|, ib, ic));
++          setivalue_s(ra, intop(|, ib, ic));
+         }
+         else { Protect(luaT_trybinTM(L, rb, rc, ra, TM_BOR)); }
+         vmbreak;
+@@ -963,7 +963,7 @@
+         TValue *rc = RKC(i);
+         lua_Integer ib; lua_Integer ic;
+         if (tointeger(rb, &ib) && tointeger(rc, &ic)) {
+-          setivalue(ra, intop(^, ib, ic));
++          setivalue_s(ra, intop(^, ib, ic));
+         }
+         else { Protect(luaT_trybinTM(L, rb, rc, ra, TM_BXOR)); }
+         vmbreak;
+@@ -973,7 +973,7 @@
+         TValue *rc = RKC(i);
+         lua_Integer ib; lua_Integer ic;
+         if (tointeger(rb, &ib) && tointeger(rc, &ic)) {
+-          setivalue(ra, luaV_shiftl(ib, ic));
++          setivalue_s(ra, luaV_shiftl(ib, ic));
+         }
+         else { Protect(luaT_trybinTM(L, rb, rc, ra, TM_SHL)); }
+         vmbreak;
+@@ -983,7 +983,7 @@
+         TValue *rc = RKC(i);
+         lua_Integer ib; lua_Integer ic;
+         if (tointeger(rb, &ib) && tointeger(rc, &ic)) {
+-          setivalue(ra, luaV_shiftl(ib, -ic));
++          setivalue_s(ra, luaV_shiftl(ib, -ic));
+         }
+         else { Protect(luaT_trybinTM(L, rb, rc, ra, TM_SHR)); }
+         vmbreak;
+@@ -994,12 +994,12 @@
+         lua_Number nb; lua_Number nc;
+         if (ttisinteger(rb) && ttisinteger(rc)) {
+           lua_Integer ib = ivalue(rb); lua_Integer ic = ivalue(rc);
+-          setivalue(ra, luaV_mod(L, ib, ic));
++          setivalue_s(ra, luaV_mod(L, ib, ic));
+         }
+         else if (tonumber(rb, &nb) && tonumber(rc, &nc)) {
+           lua_Number m;
+           luai_nummod(L, nb, nc, m);
+-          setfltvalue(ra, m);
++          setfltvalue_s(ra, m);
+         }
+         else { Protect(luaT_trybinTM(L, rb, rc, ra, TM_MOD)); }
+         vmbreak;
+@@ -1010,10 +1010,10 @@
+         lua_Number nb; lua_Number nc;
+         if (ttisinteger(rb) && ttisinteger(rc)) {
+           lua_Integer ib = ivalue(rb); lua_Integer ic = ivalue(rc);
+-          setivalue(ra, luaV_div(L, ib, ic));
++          setivalue_s(ra, luaV_div(L, ib, ic));
+         }
+         else if (tonumber(rb, &nb) && tonumber(rc, &nc)) {
+-          setfltvalue(ra, luai_numidiv(L, nb, nc));
++          setfltvalue_s(ra, luai_numidiv(L, nb, nc));
+         }
+         else { Protect(luaT_trybinTM(L, rb, rc, ra, TM_IDIV)); }
+         vmbreak;
+@@ -1023,7 +1023,7 @@
+         TValue *rc = RKC(i);
+         lua_Number nb; lua_Number nc;
+         if (tonumber(rb, &nb) && tonumber(rc, &nc)) {
+-          setfltvalue(ra, luai_numpow(L, nb, nc));
++          setfltvalue_s(ra, luai_numpow(L, nb, nc));
+         }
+         else { Protect(luaT_trybinTM(L, rb, rc, ra, TM_POW)); }
+         vmbreak;
+@@ -1033,10 +1033,10 @@
+         lua_Number nb;
+         if (ttisinteger(rb)) {
+           lua_Integer ib = ivalue(rb);
+-          setivalue(ra, intop(-, 0, ib));
++          setivalue_s(ra, intop(-, 0, ib));
+         }
+         else if (tonumber(rb, &nb)) {
+-          setfltvalue(ra, luai_numunm(L, nb));
++          setfltvalue_s(ra, luai_numunm(L, nb));
+         }
+         else {
+           Protect(luaT_trybinTM(L, rb, rb, ra, TM_UNM));
+@@ -1047,7 +1047,7 @@
+         TValue *rb = RB(i);
+         lua_Integer ib;
+         if (tointeger(rb, &ib)) {
+-          setivalue(ra, intop(^, ~l_castS2U(0), ib));
++          setivalue_s(ra, intop(^, ~l_castS2U(0), ib));
+         }
+         else {
+           Protect(luaT_trybinTM(L, rb, rb, ra, TM_BNOT));
+@@ -1057,7 +1057,7 @@
+       vmcase(OP_NOT) {
+         TValue *rb = RB(i);
+         int res = l_isfalse(rb);  /* next assignment may change this value */
+-        setbvalue(ra, res);
++        setbvalue_s(ra, res);
+         vmbreak;
+       }
+       vmcase(OP_LEN) {
+@@ -1195,7 +1195,7 @@
+           if ((0 < step) ? (idx <= limit) : (limit <= idx)) {
+             ci->u.l.savedpc += GETARG_sBx(i);  /* jump back */
+             chgivalue(ra, idx);  /* update internal index... */
+-            setivalue(ra + 3, idx);  /* ...and external index */
++            setivalue_s(ra + 3, idx);  /* ...and external index */
+           }
+         }
+         else {  /* floating loop */
+@@ -1206,7 +1206,7 @@
+                                   : luai_numle(limit, idx)) {
+             ci->u.l.savedpc += GETARG_sBx(i);  /* jump back */
+             chgfltvalue(ra, idx);  /* update internal index... */
+-            setfltvalue(ra + 3, idx);  /* ...and external index */
++            setfltvalue_s(ra + 3, idx);  /* ...and external index */
+           }
+         }
+         vmbreak;
+@@ -1288,7 +1288,7 @@
+         if (ncl == NULL)  /* no match? */
+           pushclosure(L, p, cl->upvals, base, ra);  /* create a new one */
+         else
+-          setclLvalue(L, ra, ncl);  /* push cashed closure */
++          setclLvalue_s(L, ra, ncl);  /* push cashed closure */
+         checkGC(L, ra + 1);
+         vmbreak;
+       }
+@@ -1307,7 +1307,7 @@
+         for (j = 0; j < b && j < n; j++)
+           setobjs2s(L, ra + j, base - n + j);
+         for (; j < b; j++)  /* complete required results with nil */
+-          setnilvalue(ra + j);
++          setnilvalue_s(ra + j);
+         vmbreak;
+       }
+       vmcase(OP_EXTRAARG) {

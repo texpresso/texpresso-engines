@@ -1,0 +1,15 @@
+#!/bin/sh
+# Compile the runtime, the walk driver and the shims of a kernel made by
+# build-kernel, and link it: tools/luatex/relink LUATEX_DIR OUT_DIR
+set -e
+T=$(cd "$(dirname "$0")" && pwd); C=$(cd "$T/../.." && pwd)
+B=$(cd "$1" && pwd)/build; K=$2
+for r in kernel_trail kernel_io; do gcc -std=gnu11 -O2 -g -c "$C/runtime/$r.c" -o "$K/$r.o"; done
+gcc -std=gnu11 -O2 -Wall -I "$C/runtime" -c "$T/walk.c" -o "$K/walk.o"
+gcc -std=gnu11 -O2 -Wall -I "$C/runtime" -c "$T/kpse-io.c" -o "$K/kpse-io.o"
+W=$B/texk/web2c
+gcc -o "$K/luatex" -Wl,--export-dynamic "$K"/obj/*.o "$K/prims.o" "$K/entries.o" \
+  "$K/kernel_trail.o" "$K/kernel_io.o" "$K/walk.o" "$K/kpse-io.o" \
+  "$B/libs/zziplib/libzzip.a" "$B/libs/libpng/libpng.a" "$B/libs/pplib/libpplib.a" \
+  "$B/libs/zlib/libz.a" "$W/lib/lib.a" "$B/texk/kpathsea/.libs/libkpathsea.a" -lm -ldl 2> "$K/link.txt" \
+  && echo "linked: $K/luatex" || { echo "link failed"; grep -m5 'undefined reference' "$K/link.txt"; exit 1; }

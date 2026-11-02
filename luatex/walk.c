@@ -1,0 +1,212 @@
+/* The random walk of LuaTeX: the kernel's main, luatex_main, resumable at
+   main_control:big_switch, runs in steps of KERNEL_STEPS passes (1000).
+   Run the document once, recording the hashes of the files and of the
+   kernel after each step, then make KERNEL_WALKS (20) walks to random
+   steps (seed KERNEL_SEED), each one backtracking to the last checkpoint
+   before its target, checking the state at each step (unless
+   KERNEL_HASH=0) and taking a checkpoint at the end; the first checkpoint
+   is taken after KERNEL_START steps (1). Finally, run to the end and
+   commit the files of this last run. The kernel's exit ends a step, by
+   kernel_trail_exit; the driver then exits with its status. */
+#define _GNU_SOURCE
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <string.h>
+#include <sys/time.h>
+#include <time.h>
+#include <signal.h>
+#include <ucontext.h>
+#include "kernel_trail.h"
+#include "kernel_io.h"
+
+int luatex_main(int argc, char **argv);
+size_t kernel_trail_logged(void);
+size_t kernel_trail_length(void);
+int main(int argc, char **argv);
+
+static int argc_;
+static char **argv_;
+static long total;
+static unsigned long long *file_hashes, *kernel_hashes;
+static int mismatches, kernel_mismatches, hashing = 1;
+
+/* KERNEL_DUMP=N: the regions after step N, in N.first and N.replay */
+static void dump(long at, const char *run)
+{
+  const char *e = getenv("KERNEL_DUMP");
+  if (!e || atol(e) != at) return;
+  char name[64];
+  snprintf(name, sizeof name, "%ld.%s", at, run);
+  FILE *f = fopen(name, "w");
+  fprintf(f, "main %p\n", (void *)main);
+  kernel_trail_dump(f);
+  fclose(f);
+  /* KERNEL_DUMP_SERIALS=A,B...: the words of these regions, in N.RUN.words */
+  const char *serials = getenv("KERNEL_DUMP_SERIALS");
+  if (!serials) return;
+  f = fopen(name, "r");
+  snprintf(name, sizeof name, "%ld.%s.words", at, run);
+  FILE *w = fopen(name, "w");
+  char line[256];
+  while (fgets(line, sizeof line, f)) {
+    unsigned long long serial, start;
+    size_t len;
+    if (sscanf(line, "%llu %llx %zu", &serial, &start, &len) != 3) continue;
+    char key[32];
+    snprintf(key, sizeof key, ",%llu,", serial);
+    char list[512];
+    snprintf(list, sizeof list, ",%s,", serials);
+    if (!strstr(list, key)) continue;
+    for (size_t i = 0; i + 8 <= len; i += 8)
+      fprintf(w, "%llu +%zu %016llx\n", serial, i, *(unsigned long long *)(start + i));
+  }
+  fclose(w);
+  fclose(f);
+}
+
+__attribute__((noinline)) static int step(long at)
+{
+  int r = luatex_main(argc_, argv_);
+  if (hashing && at < total && kernel_io_hash() != file_hashes[at]) {
+    fprintf(stderr, "walk: the files differ at step %ld\n", at);
+    mismatches++;
+  }
+  int bad = hashing && at < total && kernel_trail_hash() != kernel_hashes[at];
+  if (bad && kernel_mismatches++ < 5)
+    fprintf(stderr, "walk: the kernel differs at step %ld\n", at);
+  /* the replay that differs, or the last one */
+  static int dumped_bad;
+  if (!dumped_bad) dump(at, "replay");
+  if (bad && getenv("KERNEL_DUMP") && atol(getenv("KERNEL_DUMP")) == at) dumped_bad = 1;
+  return r;
+}
+
+static int finish(void)
+{
+  if (getenv("KERNEL_VERBOSE"))
+    fprintf(stderr, "walk: %zu words logged, %zu trail entries\n",
+            kernel_trail_logged(), kernel_trail_length());
+  int status = 0;
+  if (!kernel_trail_exited(&status))
+    fprintf(stderr, "walk: the kernel returned without exiting\n");
+  return status;
+}
+
+/* KERNEL_PROFILE=FILE: the program counter every millisecond of CPU time,
+   written to FILE at exit with the address of main */
+static unsigned long *samples;
+static size_t sample_count, sample_cap = 1 << 22;
+
+static void on_prof(int sig, siginfo_t *si, void *ctx)
+{
+  (void)sig; (void)si;
+  if (sample_count < sample_cap)
+    samples[sample_count++] = ((ucontext_t *)ctx)->uc_mcontext.gregs[REG_RIP];
+}
+
+static void write_profile(void)
+{
+  FILE *f = fopen(getenv("KERNEL_PROFILE"), "w");
+  fprintf(f, "main %p\n", (void *)main);
+  for (size_t i = 0; i < sample_count; i++) fprintf(f, "%lx\n", samples[i]);
+  fclose(f);
+}
+
+static void start_profile(void)
+{
+  if (!getenv("KERNEL_PROFILE")) return;
+  samples = malloc(sample_cap * sizeof *samples);
+  struct sigaction sa = { 0 };
+  sa.sa_sigaction = on_prof;
+  sa.sa_flags = SA_SIGINFO | SA_RESTART;
+  sigaction(SIGPROF, &sa, NULL);
+  struct itimerval t = { { 0, 1000 }, { 0, 1000 } };
+  setitimer(ITIMER_PROF, &t, NULL);
+  atexit(write_profile);
+}
+
+int main(int argc, char **argv)
+{
+  argc_ = argc, argv_ = argv;
+  start_profile();
+  const char *e = getenv("KERNEL_STEPS");
+  long steps = e ? atol(e) : 1000;
+  e = getenv("KERNEL_WALKS");
+  int walks = e ? atoi(e) : 20;
+  e = getenv("KERNEL_HASH");
+  hashing = !e || atoi(e);
+  e = getenv("KERNEL_SEED");
+  srand(e ? atoi(e) : 1);
+  e = getenv("KERNEL_START");
+  long start = e ? atol(e) : 1;
+  e = getenv("KERNEL_EVERY");
+  long every = e ? atol(e) : 0;
+  enum { MAX = 4096 };
+  static struct { kernel_checkpoint_t c; long at; } cps[MAX];
+  int n = 0;
+
+  struct timeval clock = { 1700000000, 0 };
+  kernel_io_set_clock(&clock);
+  kernel_trail_set_step_limit(steps);
+  size_t cap = 0;
+  do {
+    /* KERNEL_EVERY=K: also a checkpoint every K steps after the first,
+       while there is room */
+    if (total == start || (every && total > start && (total - start) % every == 0 && n < MAX))
+      cps[n].c = kernel_trail_checkpoint(), cps[n++].at = total;
+    if (total == cap) {
+      cap = 2 * cap + 1024;
+      file_hashes = realloc(file_hashes, cap * sizeof *file_hashes);
+      kernel_hashes = realloc(kernel_hashes, cap * sizeof *kernel_hashes);
+    }
+    /* through step, as in the replays: the C stack is at the same addresses,
+       which Lua's cache of C strings depends on */
+    struct timespec t0, t1;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    step(total);
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    if (getenv("KERNEL_TIMES"))
+      fprintf(stderr, "time %ld %.3f\n", total, (t1.tv_sec - t0.tv_sec) * 1e3 + (t1.tv_nsec - t0.tv_nsec) / 1e6);
+    file_hashes[total] = hashing ? kernel_io_hash() : 0;
+    kernel_hashes[total] = hashing ? kernel_trail_hash() : 0;
+    dump(total++, "first");
+  } while (kernel_trail_is_suspended());
+
+  /* the state after [at] steps is checked at index [at - 1] */
+  if (n == 0) {
+    fprintf(stderr, "walk: the document ends before step %ld\n", start);
+    exit(finish());
+  }
+  for (int w = 0; w < walks; w++) {
+    long target = start + rand() % (total - start);
+    while (cps[n - 1].at > target)
+      kernel_trail_release(cps[--n].c);
+    kernel_trail_backtrack(cps[n - 1].c);
+    for (long at = cps[n - 1].at; at < target; at++) {
+      step(at);
+      if (!kernel_trail_is_suspended()) {
+        fprintf(stderr, "walk: the engine stopped at step %ld of %ld\n", at + 1, total);
+        exit(3);
+      }
+    }
+    if (n < MAX)
+      cps[n].c = kernel_trail_checkpoint(), cps[n++].at = target;
+    if (getenv("KERNEL_VERBOSE"))
+      fprintf(stderr, "walk %d: to step %ld, from step %ld\n", w, target, cps[n - 2].at);
+  }
+
+  kernel_trail_backtrack(cps[n - 1].c);
+  long at = cps[n - 1].at;
+  do step(at++);
+  while (kernel_trail_is_suspended());
+  if (at != total) {
+    fprintf(stderr, "walk: the last run took %ld steps, not %ld\n", at, total);
+    mismatches++;
+  }
+  kernel_trail_release(cps[0].c);
+  fprintf(stderr, "walk: %ld steps, %d walks, %d mismatches of the files, %d of the kernel\n",
+          total, walks, mismatches, kernel_mismatches);
+  if (mismatches) _exit(3);
+  exit(finish());
+}

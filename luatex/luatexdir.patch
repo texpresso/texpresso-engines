@@ -1,0 +1,36 @@
+--- a/maincontrol.c	2026-11-02 11:34:26.134083068 +0900
++++ b/maincontrol.c	2026-11-02 11:34:26.136012322 +0900
+@@ -1006,6 +1006,7 @@
+         begin_token_list(equiv(every_job_loc), every_job_text);
+     }
+     while (1) {
++      big_switch:
+         if (main_control_state == goto_skip_token) {
+             main_control_state = goto_next;
+         } else {
+--- a/luastuff.c	2026-11-02 11:34:26.134589061 +0900
++++ b/luastuff.c	2026-11-02 11:34:26.136105788 +0900
+@@ -155,6 +155,14 @@
+     lua_active--;
+ }
+ 
++/*tex Without luaffi, |ffi| is an empty table, as in a run without shell escape. */
++
++static int luaopen_ffi_absent(lua_State *L)
++{
++    lua_newtable(L);
++    return 1;
++}
++
+ static const luaL_Reg lualibs[] = {
+     /*tex standard \LUA\ libraries */
+     { "_G",        luaopen_base },
+@@ -187,7 +195,7 @@
+ #ifdef LuajitTeX
+     { "jit",       luaopen_jit },
+ #endif
+-    { "ffi",       luaopen_ffi },
++    { "ffi",       luaopen_ffi_absent },
+     /*tex more libraries will be loaded later */
+ #ifdef LUATEX_HARFBUZZ_ENABLED
+     { "luaharfbuzz", luaopen_luaharfbuzz },

@@ -1,0 +1,52 @@
+#!/bin/sh
+# Build a backtrackable LuaTeX: the kernel (Lua 5.3, luatexdir, mplib,
+# unilib...) rewritten by commode with the trail, resumable at the
+# big_switch label of main_control, its I/O restorable, linked with the
+# random walk driver (walk.c) and the shims of kpathsea and zlib
+# (kpse-io.c), which stay outside the kernel for now.
+#
+#   tools/luatex/build-kernel LUATEX_DIR OUT_DIR
+#
+# LUATEX_DIR is a LuaTeX source tree (1.27.11) with a build in
+# LUATEX_DIR/build and its compile_commands.json (bear -- ./build.sh).
+# The patched sources are made in OUT_DIR/patched:
+# - lua53.patch: the state of the Lua threads (lua_State, CallInfo, the
+#   stacks) in volatile blocks, whose stores are not logged, and TValues
+#   copied without their padding;
+# - luatexdir.patch: the big_switch label, and an empty ffi library (no
+#   luaffi, for wasm).
+# The annotations are luatex.trail. Run the walk with the system TeX Live
+# (texlive-env.sh) and a format made by the build:
+#   OUT_DIR/luatex -ini -jobname=lualatex -progname=lualatex lualatex.ini
+# then, for a document, OUT_DIR/luatex --fmt=lualatex.fmt
+# --output-format=dvi -progname=lualatex DOC.tex, with the variables of
+# walk.c (KERNEL_STEPS, KERNEL_WALKS...).
+set -e
+if [ $# -ne 2 ]; then sed -n '2,26s/^# \{0,1\}//p' "$0"; exit 2; fi
+T=$(cd "$(dirname "$0")" && pwd); C=$(cd "$T/../.." && pwd)
+L=$(cd "$1" && pwd); B=$L/build
+mkdir -p "$2"; K=$(cd "$2" && pwd)
+rm -rf "$K/src" "$K/obj" "$K/patched"; mkdir -p "$K/src" "$K/obj" "$K/patched"
+cp -r "$L/source/libs/lua53/lua53-src/src" "$K/patched/lua53"
+cp "$L/source/texk/web2c/luatexdir/tex/maincontrol.c" "$L/source/texk/web2c/luatexdir/lua/luastuff.c" "$K/patched/"
+(cd "$K/patched" && patch -s -p1 < "$T/lua53.patch" && patch -s -p1 < "$T/luatexdir.patch")
+(cd "$C" && dune build bin/boundary_main.exe)
+WALK=1 PATCHED=$K/patched python3 "$T/boundary-args.py" "$B" > "$K/args.txt"
+cd "$B/texk/web2c"
+"$C/_build/default/bin/boundary_main.exe" -cc-system-dirs gcc -report "$K/report.txt" \
+  -header "$K/prims.h" -defaults "$K/prims.c" -interface "$K/kernel.h" -out-dir "$K/src" \
+  -trail "$K/entries.c" -io -resume main_control:big_switch -annotations "$T/luatex.trail" \
+  $(cat "$K/args.txt") > "$K/boundary.out" 2> "$K/warnings.txt"
+echo "boundary: $(ls "$K/src" | wc -l) units"
+for f in "$K"/src/*.c; do
+  # without __GNUC__, glibc maps readdir to readdir64 by a macro: struct
+  # dirent64 has the layout of struct dirent, but gcc 14 rejects the types
+  gcc -std=gnu11 -O2 -w -Wno-error=incompatible-pointer-types -fno-stack-protector -I "$C/runtime" \
+    -c "$f" -o "$K/obj/$(basename "$f" .c).o" 2>> "$K/compile.txt" &
+  while [ "$(jobs -r | wc -l)" -ge 16 ]; do sleep 0.1; done
+done; wait
+echo "compiled: $(ls "$K/obj" | wc -l) objects, $(grep -c 'error' "$K/compile.txt" || true) errors"
+# the kernel's exit ends the step of the walk
+gcc -std=gnu11 -O2 -w -Dexit=kernel_trail_exit -I "$K" -c "$K/prims.c" -o "$K/prims.o"
+gcc -std=gnu11 -O2 -w -I "$K" -I "$C/runtime" -c "$K/entries.c" -o "$K/entries.o"
+exec "$T/relink" "$L" "$K"

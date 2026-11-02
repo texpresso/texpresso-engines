@@ -1,0 +1,42 @@
+# Annotations of the LuaTeX kernel (Lua 5.3, luatexdir, mplib, unilib)
+
+# the allocators of kpathsea, outside the kernel
+alias xmalloc malloc
+alias xcalloc calloc
+alias xrealloc realloc
+alias xstrdup strdup
+
+# the file functions of kpathsea, on the handles of the restorable I/O
+# (temporary, until kpathsea is replaced by primitives)
+alias kpse_fopen_trace fopen
+alias kpse_fclose_trace fclose
+alias xfclose kpse_io_xfclose
+alias xfseek kpse_io_xfseek
+alias xfseeko kpse_io_xfseeko
+alias xftell kpse_io_xftell
+alias xftello kpse_io_xftello
+alias kpse_find_file kpse_io_find_file
+alias kpathsea_find_file kpse_io_kpathsea_find_file
+alias kpse_readable_file kpse_io_readable_file
+alias xfopen kpse_io_xfopen
+alias gzdopen kpse_io_gzdopen
+
+# the output buffers of the zlib streams
+# (temporary, until zlib is in the kernel)
+alias inflate kpse_io_inflate
+alias deflate kpse_io_deflate
+
+# the buffers the outside reads into
+writes gzread buf len
+writes gzgets buf len
+writes read __buf __nbytes
+writes recv __buf __n
+writes readlink __buf __len
+writes getcwd __buf __size
+writes sha256_digest digest 32
+writes sha384_digest digest 48
+writes sha512_digest digest 64
+
+# the state of the Lua threads (patched/lua53.patch): the lua_State, its
+# CallInfos and its stack are volatile blocks, copied at each checkpoint
+untracked lua_State CallInfo StackValue
