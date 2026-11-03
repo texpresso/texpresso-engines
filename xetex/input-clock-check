@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""Check a trace of the input clock of XeTeX (tools/xetex-input-clock-trace.patch,
+written to INPUT_CLOCK_TRACE): each tag of a token read from a file, resolved
+with the log of the clock alone (as a client would), must give the character
+of the buffer it was read from, decoded from the file; the end-of-line
+character is at the index after the last character of the line.
+
+  tools/input-clock-check TRACE DIR...
+
+The files are looked for in the DIRs, then with kpsewhich. Prints the counts;
+exits 1 on a mismatch."""
+import bisect, os, subprocess, sys
+
+if len(sys.argv) < 3:
+    sys.exit(__doc__.split('\n\n')[1])
+trace, dirs = sys.argv[1], sys.argv[2:]
+files, log, lines, tokens = {}, [], [], []
+for r in open(trace, encoding='utf-8', errors='surrogateescape'):
+    k, *a = r.rstrip('\n').split(' ', 2 if r[0] == 'f' else 5)
+    if k == 'f': files[int(a[0])] = a[1]
+    elif k == 'e': log.append(tuple(map(int, a)))
+    elif k == 'l': lines.append(tuple(map(int, a)))
+    elif k == 't': tokens.append(tuple(map(int, a)))
+
+data = {}
+def contents(serial):
+    if serial not in data:
+        name, path = files[serial], None
+        for d in dirs:
+            if os.path.isfile(os.path.join(d, name)):
+                path = os.path.join(d, name); break
+        if path is None:
+            path = subprocess.run(['kpsewhich', name], capture_output=True, text=True).stdout.strip()
+        data[serial] = open(path, 'rb').read() if path else None
+    return data[serial]
+
+clocks = [e[0] for e in log]
+assert clocks == sorted(clocks), 'log not in order of the clock'
+
+def resolve(tag):
+    """the file, line start and index of tag, from the log"""
+    i = bisect.bisect_right(clocks, tag) - 1
+    if i < 0: return None
+    clock, f, off, _ = log[i]
+    if f < 0: return (f, None, None)
+    s = contents(f)
+    b = off + tag - clock
+    start = max(s.rfind(b'\n', 0, b), s.rfind(b'\r', 0, b)) + 1
+    return (f, start, tag - (clock + start - off))
+
+def chars(s, start):
+    end = len(s)
+    for c in b'\r\n':
+        j = s.find(bytes([c]), start)
+        if j >= 0: end = min(end, j)
+    line = s[start:end]
+    try: t = line.decode('utf-8')
+    except UnicodeDecodeError: t = line.decode('latin-1')
+    return t.rstrip(' ')
+
+def caret(t, i):
+    """the character of a reduction of ^^ in a control sequence name at t[i]"""
+    n = 0
+    while i + n < len(t) and t[i + n] == '^' and n < 6: n += 1
+    if n < 2: return None
+    h = t[i + n:i + 2 * n]
+    if len(h) == n and all(x in '0123456789abcdef' for x in h): return int(h, 16)
+    if i + 2 < len(t) and ord(t[i + 2]) < 128: return (ord(t[i + 2]) + 64) % 128
+    return None
+
+bad = 0
+# the lines: their bases resolve to their offsets
+for base, f, off, nbytes, n in lines:
+    if f < 0 or n == 1 and nbytes == 0: continue
+    r = resolve(base)
+    if r[:2] != (f, off) or r[2] != 0:
+        bad += 1
+        if bad <= 10: print('line', base, f, off, 'resolves to', r)
+counts = {'file': 0, 'reduced': 0, 'eol': 0, 'pseudo': 0, 'none': 0}
+for tag, c in tokens:
+    r = resolve(tag)
+    if r is None: counts['none'] += 1; continue
+    f, start, i = r
+    if f < 0: counts['pseudo'] += 1; continue
+    t = chars(contents(f), start)
+    if i == len(t): counts['eol'] += 1; continue
+    if i < len(t) and ord(t[i]) == c: counts['file'] += 1; continue
+    if i < len(t) and caret(t, i) == c: counts['reduced'] += 1; continue
+    bad += 1
+    if bad <= 10:
+        print('tag %d: %r in the buffer, %s line at %d: %r' % (tag, chr(c), files[f], start, t))
+print('%d tokens: %d from files, %d reduced from ^^, %d end of lines, %d from pseudo files, %d before the log; '
+      '%d lines, %d log entries, %d files; %d mismatches'
+      % (len(tokens), counts['file'], counts['reduced'], counts['eol'], counts['pseudo'], counts['none'],
+         len(lines), len(log), len(files), bad))
+sys.exit(1 if bad else 0)

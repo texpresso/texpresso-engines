@@ -1,0 +1,384 @@
+diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
+--- a/engine/xetex-io.c	2026-11-03 20:49:13.195892407 +0900
++++ b/engine/xetex-io.c	2026-11-03 21:05:27.918580813 +0900
+@@ -124,6 +124,67 @@
+ }
+ 
+ 
++/* The input clock
++
++   A position of the input clock is given to each character of the lines
++   read, in ranges allocated to whole lines as they enter the buffer: a
++   token read from text is tagged with line_base + its index in the line
++   (cur_tag, set by get_next). A line of a file takes as many positions as
++   its bytes (with one for a LF after a CR), and at least one more than its
++   characters, for the end-of-line character. The log maps the clock back
++   to files: an entry (clock, file, byte offset) wherever the positions
++   stop following the bytes of one file, with the tag of the last token
++   read before (parent: in the file that opened it, for a new file). Pseudo
++   files (\scantokens) have file -1. The files are by serial, the order of
++   their openings, with their names. All of it is state of the kernel,
++   restored by the backtracks. */
++uint32_t input_clock, cur_tag;
++input_clock_entry *input_clock_log;
++int32_t input_clock_log_len, input_clock_log_cap;
++char **input_clock_files;
++int32_t input_clock_file_count;
++
++/* The line of buffer[first..last), of [bytes] from [offset] in [file],
++   enters cur_input */
++void
++input_clock_line(int32_t file, uint64_t offset, uint64_t bytes)
++{
++    uint64_t n = (uint64_t)(last - first) + 1;
++    input_clock_entry *e = input_clock_log_len ? &input_clock_log[input_clock_log_len - 1] : NULL;
++
++    /* a new entry, unless the line continues the bytes of the last one */
++    if (file < 0 || !e || e->file != file || e->offset + (input_clock - e->clock) != offset) {
++        if (input_clock_log_len == input_clock_log_cap) {
++            input_clock_log_cap = input_clock_log_cap ? 2 * input_clock_log_cap : 1024;
++            input_clock_log = xrealloc(input_clock_log, input_clock_log_cap * sizeof *input_clock_log);
++        }
++        e = &input_clock_log[input_clock_log_len++];
++        e->clock = input_clock;
++        e->file = file;
++        e->offset = offset;
++        e->parent = cur_tag;
++    }
++    cur_input.line_base = input_clock;
++    cur_input.reduced_by = 0;
++    input_clock += bytes > n ? bytes : n;
++}
++
++static int
++ufile_getc(UFILE *f)
++{
++    int c = ttstub_input_getc(f->handle);
++    if (c != EOF)
++        f->bytes++;
++    return c;
++}
++
++static void
++ufile_ungetc(UFILE *f, int c)
++{
++    ttstub_input_ungetc(f->handle, c);
++    f->bytes--;
++}
++
+ int
+ u_open_in(UFILE **f, int32_t filefmt, const char *fopen_mode, int32_t mode, int32_t encodingData)
+ {
+@@ -140,11 +201,15 @@
+     (*f)->savedChar = -1;
+     (*f)->skipNextLF = 0;
+     (*f)->handle = handle;
++    (*f)->bytes = 0;
++    (*f)->serial = input_clock_file_count;
++    input_clock_files = xrealloc(input_clock_files, (input_clock_file_count + 1) * sizeof *input_clock_files);
++    input_clock_files[input_clock_file_count++] = xstrdup(name_of_file);
+ 
+     if (mode == AUTO) {
+         /* sniff encoding form */
+-        B1 = ttstub_input_getc ((*f)->handle);
+-        B2 = ttstub_input_getc ((*f)->handle);
++        B1 = ufile_getc (*f);
++        B2 = ufile_getc (*f);
+ 
+         if (B1 == 0xfe && B2 == 0xff)
+             mode = UTF16BE;
+@@ -152,18 +217,18 @@
+             mode = UTF16LE;
+         else if (B1 == 0 && B2 != 0) {
+             mode = UTF16BE;
+-            ttstub_input_seek ((*f)->handle, 0, SEEK_SET);
++            ttstub_input_seek ((*f)->handle, 0, SEEK_SET); (*f)->bytes = 0;
+         } else if (B2 == 0 && B1 != 0) {
+             mode = UTF16LE;
+-            ttstub_input_seek ((*f)->handle, 0, SEEK_SET);
++            ttstub_input_seek ((*f)->handle, 0, SEEK_SET); (*f)->bytes = 0;
+         } else if (B1 == 0xEF && B2 == 0xBB) {
+-            int B3 = ttstub_input_getc((*f)->handle);
++            int B3 = ufile_getc(*f);
+             if (B3 == 0xBF)
+                 mode = UTF8;
+         }
+ 
+         if (mode == AUTO) {
+-            ttstub_input_seek ((*f)->handle, 0, SEEK_SET);
++            ttstub_input_seek ((*f)->handle, 0, SEEK_SET); (*f)->bytes = 0;
+             mode = UTF8;
+         }
+     }
+@@ -229,6 +294,7 @@
+         /* NULL 'handle' means this: */
+         _tt_abort ("reads from synthetic \"terminal\" file #0 should never happen");
+ 
++    uint64_t line_start = f->bytes;
+     last = first;
+ 
+     if (f->encodingMode == ICUMAPPING) {
+@@ -241,21 +307,23 @@
+             byteBuffer = xmalloc(buf_size + 1);
+ 
+         /* Recognize either LF or CR as a line terminator; skip initial LF if prev line ended with CR.  */
+-        i = ttstub_input_getc (f->handle);
++        i = ufile_getc(f);
+         if (f->skipNextLF) {
+             f->skipNextLF = 0;
+             if (i == '\n')
+-                i = ttstub_input_getc (f->handle);
++                line_start++, i = ufile_getc(f);
+         }
+ 
+         if (i != EOF && i != '\n' && i != '\r')
+             byteBuffer[bytesRead++] = i;
+         if (i != EOF && i != '\n' && i != '\r')
+-            while (bytesRead < buf_size && (i = ttstub_input_getc(f->handle)) != EOF && i != '\n' && i != '\r')
++            while (bytesRead < buf_size && (i = ufile_getc(f)) != EOF && i != '\n' && i != '\r')
+                 byteBuffer[bytesRead++] = i;
+ 
+-        if (i == EOF && errno != EINTR && bytesRead == 0)
++        if (i == EOF && errno != EINTR && bytesRead == 0) {
++            input_clock_line(f->serial, line_start, 0);
+             return false;
++        }
+ 
+         if (i != EOF && i != '\n' && i != '\r')
+             buffer_overflow();
+@@ -295,7 +363,7 @@
+         if (f->skipNextLF) {
+             f->skipNextLF = 0;
+             if (i == '\n')
+-                i = get_uni_c(f);
++                line_start++, i = get_uni_c(f);
+         }
+ 
+         switch (norm) {
+@@ -311,8 +379,10 @@
+                     while (tmpLen < buf_size && (i = get_uni_c(f)) != EOF && i != '\n' && i != '\r')
+                         utf32Buf[tmpLen++] = i;
+ 
+-                if (i == EOF && errno != EINTR && tmpLen == 0)
++                if (i == EOF && errno != EINTR && tmpLen == 0) {
++                    input_clock_line(f->serial, line_start, 0);
+                     return false;
++                }
+ 
+                 /* We didn't get the whole line because our buffer was too small.  */
+                 if (i != EOF && i != '\n' && i != '\r')
+@@ -327,8 +397,10 @@
+                     while (last < buf_size && (i = get_uni_c(f)) != EOF && i != '\n' && i != '\r')
+                         buffer[last++] = i;
+ 
+-                if (i == EOF && errno != EINTR && last == first)
++                if (i == EOF && errno != EINTR && last == first) {
++                    input_clock_line(f->serial, line_start, 0);
+                     return false;
++                }
+ 
+                 /* We didn't get the whole line because our buffer was too small.  */
+                 if (i != EOF && i != '\n' && i != '\r')
+@@ -350,6 +422,8 @@
+     while (last > first && IS_SPC_OR_EOL(buffer[last - 1]))
+         --last;
+ 
++    /* a LF after the CR is part of the line, for the clock */
++    input_clock_line(f->serial, line_start, f->bytes - line_start + (i == '\r'));
+     return true;
+ }
+ 
+@@ -384,25 +458,25 @@
+ 
+     switch (f->encodingMode) {
+         case UTF8:
+-            c = rval = ttstub_input_getc(f->handle);
++            c = rval = ufile_getc(f);
+             if (rval != EOF) {
+                 uint16_t extraBytes = bytesFromUTF8[rval];
+                 switch (extraBytes) {
+                 /* note: code falls through cases! */
+                 case 3:
+-                    c = ttstub_input_getc(f->handle);
++                    c = ufile_getc(f);
+                     if (c < 0x80 || c >= 0xC0)
+                         goto bad_utf8;
+                     rval <<= 6;
+                     rval += c;
+                 case 2:
+-                    c = ttstub_input_getc(f->handle);
++                    c = ufile_getc(f);
+                     if (c < 0x80 || c >= 0xC0)
+                         goto bad_utf8;
+                     rval <<= 6;
+                     rval += c;
+                 case 1:
+-                    c = ttstub_input_getc(f->handle);
++                    c = ufile_getc(f);
+                     if (c < 0x80 || c >= 0xC0)
+                         goto bad_utf8;
+                     rval <<= 6;
+@@ -412,7 +486,7 @@
+ 
+                 bad_utf8:
+                     if (c != EOF)
+-                        ttstub_input_ungetc(f->handle, c);
++                        ufile_ungetc(f, c);
+                 case 5:
+                 case 4:
+                     bad_utf8_warning();
+@@ -429,14 +503,14 @@
+             break;
+ 
+         case UTF16BE:
+-            rval = ttstub_input_getc(f->handle);
++            rval = ufile_getc(f);
+             if (rval != EOF) {
+                 rval <<= 8;
+-                rval += ttstub_input_getc(f->handle);
++                rval += ufile_getc(f);
+                 if (rval >= 0xd800 && rval <= 0xdbff) {
+-                    int lo = ttstub_input_getc(f->handle);
++                    int lo = ufile_getc(f);
+                     lo <<= 8;
+-                    lo += ttstub_input_getc(f->handle);
++                    lo += ufile_getc(f);
+                     if (lo >= 0xdc00 && lo <= 0xdfff)
+                         rval = 0x10000 + (rval - 0xd800) * 0x400 + (lo - 0xdc00);
+                     else {
+@@ -449,12 +523,12 @@
+             break;
+ 
+         case UTF16LE:
+-            rval = ttstub_input_getc(f->handle);
++            rval = ufile_getc(f);
+             if (rval != EOF) {
+-                rval += (ttstub_input_getc(f->handle) << 8);
++                rval += (ufile_getc(f) << 8);
+                 if (rval >= 0xd800 && rval <= 0xdbff) {
+-                    int lo = ttstub_input_getc(f->handle);
+-                    lo += (ttstub_input_getc(f->handle) << 8);
++                    int lo = ufile_getc(f);
++                    lo += (ufile_getc(f) << 8);
+                     if (lo >= 0xdc00 && lo <= 0xdfff)
+                         rval = 0x10000 + (rval - 0xd800) * 0x400 + (lo - 0xdc00);
+                     else {
+@@ -467,7 +541,7 @@
+             break;
+ 
+         case RAW:
+-            rval = ttstub_input_getc(f->handle);
++            rval = ufile_getc(f);
+             break;
+ 
+         default:
+diff -ru a/engine/xetex-io.h b/engine/xetex-io.h
+--- a/engine/xetex-io.h	2026-11-03 20:49:13.195935606 +0900
++++ b/engine/xetex-io.h	2026-11-03 21:05:27.916319783 +0900
+@@ -15,6 +15,9 @@
+     short skipNextLF;
+     short encodingMode;
+     void *conversionData;
++    /* the input clock: the offset of the next byte, the serial of the file */
++    uint64_t bytes;
++    int32_t serial;
+ } UFILE;
+ 
+ 
+@@ -31,6 +34,7 @@
+ void u_close(UFILE *f);
+ int u_open_in(UFILE **f, int32_t filefmt, const char* fopen_mode, int32_t mode, int32_t encodingData);
+ int get_uni_c(UFILE* f);
++void input_clock_line(int32_t file, uint64_t offset, uint64_t bytes);
+ int input_line(UFILE* f);
+ void make_utf16_name(void);
+ 
+diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
+--- a/engine/xetex-xetex0.c	2026-11-03 20:49:13.196887826 +0900
++++ b/engine/xetex-xetex0.c	2026-11-03 21:05:27.925112253 +0900
+@@ -3972,6 +3972,7 @@
+         while ((last > first) && (buffer[last - 1] == ' ' ))
+             last--;
+         free_node(p, sz);
++        input_clock_line(-1, 0, 0);
+         return true;
+     }
+ }
+@@ -5173,6 +5174,8 @@
+     if (cur_input.state != TOKEN_LIST) { /*355:*/
+     texswitch:
+         if (cur_input.loc <= cur_input.limit) {
++            cur_tag = cur_input.line_base + (uint32_t)(cur_input.loc - cur_input.start)
++                - (cur_input.loc == cur_input.reduced ? cur_input.reduced_by : 0);
+             cur_chr = buffer[cur_input.loc];
+             cur_input.loc++;
+ 
+@@ -5251,6 +5254,9 @@
+                                             buffer[k - 1] = c - 64;
+                                         d = 2;
+                                         cur_input.limit = cur_input.limit - d;
++                                        cur_input.line_base += d; /* the clock of the characters moved */
++                                        cur_input.reduced = k - 1;
++                                        cur_input.reduced_by = d;
+                                         while (k <= cur_input.limit) {
+                                             buffer[k] = buffer[k + d];
+                                             k++;
+@@ -5279,6 +5285,9 @@
+                                     buffer[k - 1] = cur_chr;
+                                     d = 2 * sup_count - 1;
+                                     cur_input.limit = cur_input.limit - d;
++                                    cur_input.line_base += d; /* the clock of the characters moved */
++                                    cur_input.reduced = k - 1;
++                                    cur_input.reduced_by = d;
+ 
+                                     while (k <= cur_input.limit) {
+                                         buffer[k] = buffer[k + d];
+@@ -5319,6 +5328,9 @@
+                                             buffer[k - 1] = c - 64;
+                                         d = 2;
+                                         cur_input.limit = cur_input.limit - d;
++                                        cur_input.line_base += d; /* the clock of the characters moved */
++                                        cur_input.reduced = k - 1;
++                                        cur_input.reduced_by = d;
+                                         while (k <= cur_input.limit) {
+                                             buffer[k] = buffer[k + d];
+                                             k++;
+@@ -5347,6 +5359,9 @@
+                                     buffer[k - 1] = cur_chr;
+                                     d = 2 * sup_count - 1;
+                                     cur_input.limit = cur_input.limit - d;
++                                    cur_input.line_base += d; /* the clock of the characters moved */
++                                    cur_input.reduced = k - 1;
++                                    cur_input.reduced_by = d;
+                                     while (k <= cur_input.limit) {
+                                         buffer[k] = buffer[k + d];
+                                         k++;
+diff -ru a/engine/xetex-xetexd.h b/engine/xetex-xetexd.h
+--- a/engine/xetex-xetexd.h	2026-11-03 20:49:13.197157517 +0900
++++ b/engine/xetex-xetexd.h	2026-11-03 21:05:27.916541902 +0900
+@@ -349,6 +349,11 @@
+     int32_t limit; /* position of end of line in `buffer` */
+     int32_t name; /* string number: name of current file or magic value for terminal, etc. */
+     int32_t synctex_tag;
++    /* input clock of buffer[start], plus the characters removed before loc
++       by reductions of ^^ in control sequence names; the character of the
++       last one (at its first ^), with their number */
++    uint32_t line_base;
++    int32_t reduced, reduced_by;
+ } input_state_t;
+ 
+ /* Functions originating in texmfmp.c */
+@@ -497,6 +502,13 @@
+ extern int32_t input_ptr;
+ extern int32_t max_in_stack;
+ extern input_state_t cur_input;
++/* The input clock (see xetex-io.c) */
++typedef struct { uint32_t clock; int32_t file; uint64_t offset; uint32_t parent; } input_clock_entry;
++extern uint32_t input_clock, cur_tag;
++extern input_clock_entry *input_clock_log;
++extern int32_t input_clock_log_len, input_clock_log_cap;
++extern char **input_clock_files;
++extern int32_t input_clock_file_count;
+ extern int32_t in_open;
+ extern int32_t open_parens;
+ extern UFILE **input_file;

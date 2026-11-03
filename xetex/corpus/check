@@ -2,9 +2,11 @@
 # Check the backtrackable XeTeX of TeXpresso on the documents of
 # tools/corpus, with tools/check-texpresso-kernel and the trail (TRAIL=1):
 # their outputs compared with those of the reference engine, and random
-# walks.
+# walks; with "clock", also the input clock (tools/xetex-input-clock.patch):
+# a build without trail tracing it, each tag of a token read from a file
+# checked by tools/input-clock-check.
 #
-#   tools/corpus/check TEXPRESSO_DIR WORK_DIR
+#   tools/corpus/check TEXPRESSO_DIR WORK_DIR [clock]
 #
 # The documents: simple (TeXpresso's test), test_fc (texstation's, with
 # Latin Modern fonts), math, fonts (fontspec, unicode-math, babel), stress
@@ -13,7 +15,7 @@
 # copied to WORK_DIR/docs. The variables of check-texpresso-kernel apply
 # (KERNEL_STEPS, KERNEL_WALKS...). Prints the comparisons, then the walks.
 set -e
-if [ $# -ne 2 ]; then sed -n '2,14s/^# \{0,1\}//p' "$0"; exit 2; fi
+if [ $# -lt 2 ]; then sed -n '2,17s/^# \{0,1\}//p' "$0"; exit 2; fi
 T=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$2"; W=$(cd "$2" && pwd)
 D=$W/docs; rm -rf "$D"; mkdir -p "$D"
@@ -25,4 +27,14 @@ TRAIL=1 "$T/../check-texpresso-kernel" "$1" "$W/check" "$D"/*.tex "$D/tikz" || s
 for f in "$W"/check/run/new/*/stdout.txt; do
   echo "$(basename "$(dirname "$f")"): $(grep '^walk: [0-9]' "$f" | tail -1)"
 done
+if [ "$3" = clock ]; then
+  c=$W/clock; rm -rf "$c"; mkdir -p "$c/traces"
+  INPUT_CLOCK_TRACE=$c/traces ENGINE_PATCH="$T/../xetex-input-clock.patch $T/../xetex-input-clock-trace.patch" \
+    "$T/../check-texpresso-kernel" "$1" "$c" "$D"/*.tex "$D/tikz" > "$c/stdout.txt" 2>&1 || status=1
+  grep -E '^(SAME|DIFF)' "$c/stdout.txt" | sed 's/^/clock: /'
+  for t in "$c"/traces/*.trace; do
+    r=$("$T/../input-clock-check" "$t" "$c"/run/new/* "$D" "$D/tikz") || status=1
+    echo "$(basename "$t" .trace): $r"
+  done
+fi
 exit $status

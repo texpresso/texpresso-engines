@@ -1,0 +1,76 @@
+diff -ru b/engine/xetex-io.c c/engine/xetex-io.c
+--- b/engine/xetex-io.c	2026-11-03 21:05:27.918580813 +0900
++++ c/engine/xetex-io.c	2026-11-03 21:08:29.838834179 +0900
+@@ -139,6 +139,24 @@
+    their openings, with their names. All of it is state of the kernel,
+    restored by the backtracks. */
+ uint32_t input_clock, cur_tag;
++
++/* the trace of the clock, to INPUT_CLOCK_TRACE/NAME.trace, NAME being the
++   first file opened: files, log entries, lines and tokens */
++FILE *input_clock_trace;
++
++static void
++input_clock_trace_open(const char *name)
++{
++    static int done;
++    const char *t = getenv("INPUT_CLOCK_TRACE"), *b = strrchr(name, '/');
++    if (!done && t) {
++        char *p = xmalloc(strlen(t) + strlen(name) + 8);
++        sprintf(p, "%s/%s.trace", t, b ? b + 1 : name);
++        input_clock_trace = fopen(p, "w");
++        free(p);
++    }
++    done = 1;
++}
+ input_clock_entry *input_clock_log;
+ int32_t input_clock_log_len, input_clock_log_cap;
+ char **input_clock_files;
+@@ -163,7 +181,13 @@
+         e->file = file;
+         e->offset = offset;
+         e->parent = cur_tag;
++        if (input_clock_trace)
++            fprintf(input_clock_trace, "e %u %d %llu %u\n", e->clock, e->file,
++                    (unsigned long long)e->offset, e->parent);
+     }
++    if (input_clock_trace)
++        fprintf(input_clock_trace, "l %u %d %llu %llu %llu\n", input_clock, file,
++                (unsigned long long)offset, (unsigned long long)bytes, (unsigned long long)n);
+     cur_input.line_base = input_clock;
+     cur_input.reduced_by = 0;
+     input_clock += bytes > n ? bytes : n;
+@@ -205,6 +229,9 @@
+     (*f)->serial = input_clock_file_count;
+     input_clock_files = xrealloc(input_clock_files, (input_clock_file_count + 1) * sizeof *input_clock_files);
+     input_clock_files[input_clock_file_count++] = xstrdup(name_of_file);
++    input_clock_trace_open(name_of_file);
++    if (input_clock_trace)
++        fprintf(input_clock_trace, "f %d %s\n", (*f)->serial, name_of_file);
+ 
+     if (mode == AUTO) {
+         /* sniff encoding form */
+diff -ru b/engine/xetex-xetex0.c c/engine/xetex-xetex0.c
+--- b/engine/xetex-xetex0.c	2026-11-03 21:05:27.925112253 +0900
++++ c/engine/xetex-xetex0.c	2026-11-03 21:05:37.915260441 +0900
+@@ -5176,6 +5176,8 @@
+         if (cur_input.loc <= cur_input.limit) {
+             cur_tag = cur_input.line_base + (uint32_t)(cur_input.loc - cur_input.start)
+                 - (cur_input.loc == cur_input.reduced ? cur_input.reduced_by : 0);
++            if (input_clock_trace)
++                fprintf(input_clock_trace, "t %u %d\n", cur_tag, (int)buffer[cur_input.loc]);
+             cur_chr = buffer[cur_input.loc];
+             cur_input.loc++;
+ 
+diff -ru b/engine/xetex-xetexd.h c/engine/xetex-xetexd.h
+--- b/engine/xetex-xetexd.h	2026-11-03 21:05:27.916541902 +0900
++++ c/engine/xetex-xetexd.h	2026-11-03 21:05:27.935207143 +0900
+@@ -505,6 +505,8 @@
+ /* The input clock (see xetex-io.c) */
+ typedef struct { uint32_t clock; int32_t file; uint64_t offset; uint32_t parent; } input_clock_entry;
+ extern uint32_t input_clock, cur_tag;
++#include <stdio.h>
++extern FILE *input_clock_trace;
+ extern input_clock_entry *input_clock_log;
+ extern int32_t input_clock_log_len, input_clock_log_cap;
+ extern char **input_clock_files;
