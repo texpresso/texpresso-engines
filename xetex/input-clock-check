@@ -14,14 +14,15 @@ import bisect, os, subprocess, sys
 if len(sys.argv) < 3:
     sys.exit(__doc__.split('\n\n')[1])
 trace, dirs = sys.argv[1], sys.argv[2:]
-files, log, lines, tokens, listed = {}, [], [], [], []
+files, log, lines, tokens, listed, calls = {}, [], [], [], [], []
 for r in open(trace, encoding='utf-8', errors='surrogateescape'):
-    k, *a = r.rstrip('\n').split(' ', 2 if r[0] == 'f' else 5)
+    k, *a = r.rstrip('\n').split(' ', 2 if r[0] in 'fm' else 5)
     if k == 'f': files[int(a[0])] = a[1]
     elif k == 'e': log.append(tuple(map(int, a)))
     elif k == 'l': lines.append(tuple(map(int, a)))
     elif k == 't': tokens.append(tuple(map(int, a)))
     elif k == 'k': listed.append(tuple(map(int, a)))
+    elif k == 'm': calls.append((int(a[0]), a[1] if len(a) > 1 else ''))
 
 data = {}
 def contents(serial):
@@ -127,4 +128,25 @@ if listed:
     for tok, name, t, i in samples:
         what = 'cs' if tok >= 0x1FFFFFF else 'cmd %d %r' % (tok // 0x200000, chr(tok % 0x200000))
         print('  %s at %s: %r' % (what, name, t[max(0, i - 20):i] + '|' + t[i:i + 20]))
+
+# the macros called: their definitions should be tagged with the place of
+# the name defined, an escape character followed by the name
+if calls:
+    c = {'name': 0, 'other': 0, 'zero': 0, 'pseudo': 0, 'none': 0}
+    samples = []
+    for tag, name in calls:
+        if tag == 0: c['zero'] += 1; continue
+        r = resolve(tag)
+        if r is None: c['none'] += 1; continue
+        f, start, i = r
+        if f < 0: c['pseudo'] += 1; continue
+        t = chars(contents(f), start)
+        if t[i + 1:i + 1 + len(name)] == name: c['name'] += 1; continue
+        c['other'] += 1
+        if len(samples) < 12: samples.append((name, files[f], t, i))
+    print('%d macro calls: %d defined at their name, %d elsewhere, %d untagged (format), '
+          '%d from pseudo files, %d before the log'
+          % (len(calls), c['name'], c['other'], c['zero'], c['pseudo'], c['none']))
+    for name, f, t, i in samples:
+        print('  \\%s at %s: %r' % (name, f, t[max(0, i - 25):i] + '|' + t[i:i + 25]))
 sys.exit(1 if bad else 0)

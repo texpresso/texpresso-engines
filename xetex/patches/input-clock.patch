@@ -1,6 +1,6 @@
 diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
 --- a/engine/xetex-io.c	2026-11-03 20:49:13.195892407 +0900
-+++ b/engine/xetex-io.c	2026-11-03 22:34:29.286575949 +0900
++++ b/engine/xetex-io.c	2026-11-03 22:52:45.816931437 +0900
 @@ -124,6 +124,67 @@
  }
  
@@ -274,7 +274,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
          default:
 diff -ru a/engine/xetex-io.h b/engine/xetex-io.h
 --- a/engine/xetex-io.h	2026-11-03 20:49:13.195935606 +0900
-+++ b/engine/xetex-io.h	2026-11-03 22:34:29.284506806 +0900
++++ b/engine/xetex-io.h	2026-11-03 22:52:45.813554898 +0900
 @@ -15,6 +15,9 @@
      short skipNextLF;
      short encodingMode;
@@ -295,7 +295,7 @@ diff -ru a/engine/xetex-io.h b/engine/xetex-io.h
  
 diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
 --- a/engine/xetex-xetex0.c	2026-11-03 20:49:13.196887826 +0900
-+++ b/engine/xetex-xetex0.c	2026-11-03 22:34:29.293537388 +0900
++++ b/engine/xetex-xetex0.c	2026-11-03 22:52:45.824505072 +0900
 @@ -3972,6 +3972,7 @@
          while ((last > first) && (buffer[last - 1] == ' ' ))
              last--;
@@ -365,7 +365,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
          if (t >= CS_TOKEN_FLAG) {
 diff -ru a/engine/xetex-xetexd.h b/engine/xetex-xetexd.h
 --- a/engine/xetex-xetexd.h	2026-11-03 20:49:13.197157517 +0900
-+++ b/engine/xetex-xetexd.h	2026-11-03 22:34:29.284702314 +0900
++++ b/engine/xetex-xetexd.h	2026-11-03 22:52:45.813887722 +0900
 @@ -349,6 +349,11 @@
      int32_t limit; /* position of end of line in `buffer` */
      int32_t name; /* string number: name of current file or magic value for terminal, etc. */
@@ -378,7 +378,7 @@ diff -ru a/engine/xetex-xetexd.h b/engine/xetex-xetexd.h
  } input_state_t;
  
  /* Functions originating in texmfmp.c */
-@@ -497,6 +502,16 @@
+@@ -497,6 +502,18 @@
  extern int32_t input_ptr;
  extern int32_t max_in_stack;
  extern input_state_t cur_input;
@@ -392,6 +392,8 @@ diff -ru a/engine/xetex-xetexd.h b/engine/xetex-xetexd.h
 +/* The tag of a value: given by the tags of commode (lib/trail/tag.ml) when
 +   the kernel carries them, the place of the last token read otherwise */
 +static inline uint32_t kernel_tag_of(int64_t x) { (void)x; return cur_tag; }
++/* The tag stored for a place (a definition, in eqtb): none outside the pass */
++static inline uint32_t kernel_tag_at(int64_t x) { (void)x; return 0; }
  extern int32_t in_open;
  extern int32_t open_parens;
  extern UFILE **input_file;

@@ -11,6 +11,12 @@ tagged cur_tok cur_cs cur_chr cur_cmd
 # The tokens of token lists: info(p)
 field mem b32.s0
 
+# The definitions: the place of the name defined, for the equivalent of
+# each control sequence (equiv); saved and restored at the groups through
+# the save stack, whose values (the tokens of \aftergroup) are tagged
+place eqtb b32.s1
+field save_stack b32.s1
+
 # Functions of the kernel called by the C++ objects linked as they are
 # (xetex-XeTeXOTMath, teckit-Engine): their types are kept
 outside D2Fix Fix2D getGlyphHeightDepth getFont
