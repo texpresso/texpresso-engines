@@ -16,8 +16,12 @@ import bisect, os, subprocess, sys
 if len(sys.argv) < 3:
     sys.exit(__doc__.split('\n\n')[1])
 trace, dirs = sys.argv[1], sys.argv[2:]
-files, log, lines, tokens, listed, calls, ctxs = {}, [], [], [], [], [], {0: (0, 0)}
+files, log, lines, tokens, listed, calls, ctxs, nodes = {}, [], [], [], [], [], {0: (0, 0)}, []
 for r in open(trace, encoding='utf-8', errors='surrogateescape'):
+    if r[0] == 'o':
+        _, ctx, n, *units = r.split()
+        nodes.append((int(ctx), [tuple(map(int, x.split(':'))) for x in units]))
+        continue
     k, *a = r.rstrip('\n').split(' ', 2 if r[0] == 'f' else 4 if r[0] == 'm' else 5)
     if k == 'f': files[int(a[0])] = a[1]
     elif k == 'e': log.append(tuple(map(int, a)))
@@ -225,4 +229,54 @@ if calls and len(ctxs) > 1:
           % (len(ctxs), c['name'], c['other'], c['pseudo'], c['none'], max(depths), sum(depths) / len(depths)))
     for name, f, t, i in samples:
         print('  \\%s at %s: %r' % (name, f, t[max(0, i - 25):i] + '|' + t[i:i + 25]))
+
+# the nodes (INPUT_CLOCK_NODES): each UTF-16 unit of the text of a native
+# word shipped out is tagged with the place of its character (a character
+# mapped by the font, as -- to an en dash, with the first it replaces);
+# the operations 250 of the .xdv (NAME.xdv in a DIR) give the
+# same runs, in the same order
+if nodes:
+    c = {'char': 0, 'eol': 0, 'other': 0, 'zero': 0, 'pseudo': 0, 'none': 0}
+    samples = []
+    for ctx, units in nodes:
+        if ctx not in ctxs:
+            bad += 1
+            if bad <= 10: print('node in an unknown context %d' % ctx)
+        for ch, tag in units:
+            if tag == 0: c['zero'] += 1; continue
+            r = resolve(tag)
+            if r is None: c['none'] += 1; continue
+            f, start, i = r
+            if f < 0: c['pseudo'] += 1; continue
+            t = chars(contents(f), start)
+            if i == len(t): c['eol'] += 1; continue
+            if i < len(t) and (ord(t[i]) == ch or 0xD800 <= ch < 0xE000): c['char'] += 1; continue
+            c['other'] += 1
+            if len(samples) < 12: samples.append((ch, files[f], t, i))
+    print('%d native words shipped, %d units: %d at their character, %d at an end of line, %d '
+          'elsewhere (mapped, or made), %d untagged, %d from pseudo files, %d before the log'
+          % (len(nodes), sum(len(u) for _, u in nodes), c['char'], c['eol'], c['other'], c['zero'],
+             c['pseudo'], c['none']))
+    for ch, f, t, i in samples:
+        print('  %r at %s: %r' % (chr(ch), f, t[max(0, i - 20):i] + '|' + t[i:i + 20]))
+    base = os.path.basename(trace)[:-len('.tex.trace')] if trace.endswith('.tex.trace') else None
+    xdv = [os.path.join(d, base + '.xdv') for d in dirs
+           if base and os.path.isfile(os.path.join(d, base + '.xdv'))]
+    if xdv:
+        out = subprocess.run([os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), 'xdv-strip-tags'),
+                              '-runs', xdv[0]], capture_output=True, text=True, check=True).stdout.splitlines()
+        def runs(units):
+            rs = []
+            for _, tag in units:
+                if rs and tag == rs[-1][0] + rs[-1][1]: rs[-1][1] += 1
+                else: rs.append([tag, 1])
+            return ' '.join('%d:%d' % tuple(r) for r in rs)
+        want = ['%d %s' % (ctx, runs(u)) for ctx, u in nodes]
+        if [l.rstrip() for l in out] != [w.rstrip() for w in want]:
+            bad += 1
+            k = next((k for k, (a, b) in enumerate(zip(out, want)) if a.rstrip() != b.rstrip()), min(len(out), len(want)))
+            print('the operations 250 of %s differ from the trace: %d against %d, first at %d'
+                  % (xdv[0], len(out), len(want), k))
+        else:
+            print('the %d operations 250 of the .xdv are those of the trace' % len(out))
 sys.exit(1 if bad else 0)

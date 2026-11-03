@@ -8,9 +8,12 @@
 # .tex file (without extension). The engines are run in -texlive mode,
 # with a fixed date. Exits with 1 if some outputs differ. With REF_RUNS=N,
 # the reference engine runs N times in a row, in the same directory.
+# With XDV_COMPARE, a command, the .xdv are compared by it (as XDV_COMPARE
+# REF NEW, which exits with 0 for the same outputs), and the sizes of the
+# .xdv written in the .log are left out of the comparison.
 
 if [ $# -lt 4 ]; then
-  sed -n '2,10s/^# \{0,1\}//p' "$0"; exit 2
+  sed -n '2,13s/^# \{0,1\}//p' "$0"; exit 2
 fi
 ref=$1 new=$2; mkdir -p "$3"; work=$(cd "$3" && pwd); shift 3
 
@@ -29,7 +32,15 @@ for doc in "$@"; do
   done
   r=$work/run/ref/$name n=$work/run/new/$name
   st="exit ref=$(cat "$r/status") new=$(cat "$n/status")"
-  if [ -f "$r/$main.xdv" ] && cmp -s "$r/$main.xdv" "$n/$main.xdv" && cmp -s "$r/$main.log" "$n/$main.log"
+  if [ -n "${XDV_COMPARE:-}" ]; then
+    same_xdv() { $XDV_COMPARE "$1" "$2"; }
+    log() { sed 's/^\(Output written on .*\.xdv ([0-9]* pages\{0,1\}, \)[0-9]* bytes)/\1N bytes)/' "$1"; }
+  else
+    same_xdv() { cmp -s "$1" "$2"; }
+    log() { cat "$1"; }
+  fi
+  if [ -f "$r/$main.xdv" ] && same_xdv "$r/$main.xdv" "$n/$main.xdv" \
+     && [ "$(log "$r/$main.log")" = "$(log "$n/$main.log")" ]
   then echo "SAME  $name ($st, $(stat -c %s "$r/$main.xdv") bytes of xdv)"
   else echo "DIFF  $name ($st)"; status=1
   fi

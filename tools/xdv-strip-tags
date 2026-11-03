@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""Remove the tags of the nodes from an XDV file (operation 250, written by
+tools/xetex-input-clock.patch with INPUT_CLOCK_NODES), for another reader:
+the pointers that the bytes removed shift are recomputed (the previous bop
+of each bop, the last bop in post, post in post_post).
+
+  tools/xdv-strip-tags IN [OUT]     strip IN to OUT (IN itself without OUT)
+  tools/xdv-strip-tags -runs IN     print the operations 250 of IN, one per
+                                    line: the context, then tag:length runs
+  tools/xdv-strip-tags -same REF NEW
+                                    whether NEW stripped is REF: the same
+                                    bytes, or else the same operations with
+                                    the movements as their amounts (the
+                                    bytes of the tags change which earlier
+                                    movements TeX can still turn into w, x,
+                                    y or z ones, those left in its buffer)
+
+Operation 250: the context (4 bytes), the number of runs (2), and each run
+of consecutive tags, its first (4) and its length (2), all big-endian."""
+import struct, sys
+
+def u(b, i, n):
+    return int.from_bytes(b[i:i + n], 'big')
+
+def size(b, i):
+    """the size of the operation at b[i]"""
+    op = b[i]
+    if op <= 127 or 171 <= op <= 234: return 1
+    if 128 <= op <= 170 and op not in (132, 137, 138, 139, 140, 141, 142, 147, 152, 161, 166):
+        # set, put, right, w, x, down, y, z, fnt with 1-4 bytes
+        base = {128: 128, 133: 133, 143: 143, 148: 148, 153: 153, 157: 157, 162: 162, 167: 167}
+        for b0 in sorted(base, reverse=True):
+            if op >= b0: return 1 + (op - b0 + 1)
+    if op in (132, 137): return 9
+    if op in (138, 140, 141, 142, 147, 152, 161, 166): return 1
+    if 235 <= op <= 238: return 1 + (op - 234)
+    if op == 139: return 45
+    if 239 <= op <= 242:
+        k = op - 238
+        return 1 + k + u(b, i + 1, k)
+    if 243 <= op <= 246:
+        k = op - 242
+        j = i + 1 + k + 12
+        return 1 + k + 12 + 2 + b[j] + b[j + 1]
+    if op == 247: return 15 + b[i + 14]
+    if op == 248: return 29
+    if op == 249:
+        j = i + 6
+        while j < len(b) and b[j] == 223: j += 1
+        return j - i
+    if op == 250: return 7 + 6 * u(b, i + 5, 2)
+    if op == 252:
+        flags = u(b, i + 9, 2)
+        n = 12 + b[i + 11] + 4
+        for f in (0x0200, 0x1000, 0x2000, 0x4000):
+            if flags & f: n += 4
+        if flags & 0x0800: n += 2 + 4 * u(b, i + n, 2)
+        return n
+    if op == 253: return 7 + 10 * u(b, i + 5, 2)
+    if op == 254:
+        l = u(b, i + 1, 2)
+        j = i + 3 + 2 * l + 4
+        return j - i + 2 + 10 * u(b, j, 2)
+    raise SystemExit('xdv-strip-tags: unknown operation %d at %d' % (op, i))
+
+def ops(b):
+    i = 0
+    while i < len(b):
+        n = size(b, i)
+        yield i, n
+        if b[i] == 249: return
+        i += n
+
+def runs(b, i):
+    ctx, n = u(b, i + 1, 4), u(b, i + 5, 2)
+    return ctx, [(u(b, i + 7 + 6 * k, 4), u(b, i + 11 + 6 * k, 2)) for k in range(n)]
+
+def strip(b):
+    out = bytearray()
+    where = {}  # old offsets of the bops and of post, to their new ones
+    for i, n in ops(b):
+        op = b[i]
+        if op == 250: continue
+        if op in (139, 248): where[i] = len(out)
+        out += b[i:i + n]
+        if op == 249: out += b[i + n:]
+    # the pointers
+    for i, j in where.items():
+        if b[i] == 139:
+            p = struct.unpack('>i', b[i + 41:i + 45])[0]
+            if p >= 0: out[j + 41:j + 45] = struct.pack('>i', where[p])
+        else:
+            p = struct.unpack('>i', b[i + 1:i + 5])[0]
+            if p >= 0: out[j + 1:j + 5] = struct.pack('>i', where[p])
+            post = j
+    # post_post: after post and the font definitions
+    for i, n in ops(bytes(out)):
+        if out[i] == 249:
+            out[i + 1:i + 5] = struct.pack('>i', post)
+    return bytes(out)
+
+def signed(b, i, n):
+    return int.from_bytes(b[i:i + n], 'big', signed=True)
+
+def canonical(b):
+    """the operations of [b], the movements as their amounts (consecutive
+    ones added), without the pointers"""
+    out, stack, reg = [], [], {'w': 0, 'x': 0, 'y': 0, 'z': 0}
+    def move(d, a):
+        if out and out[-1][0] == d: out[-1] = (d, out[-1][1] + a)
+        else: out.append((d, a))
+    for i, n in ops(b):
+        op = b[i]
+        if 143 <= op <= 146: move('h', signed(b, i + 1, op - 142))
+        elif 157 <= op <= 160: move('v', signed(b, i + 1, op - 156))
+        elif 147 <= op <= 170 and op not in range(157, 161):
+            r, base, d = (('w', 147, 'h') if op < 152 else ('x', 152, 'h') if op < 157
+                          else ('y', 161, 'v') if op < 166 else ('z', 166, 'v'))
+            if op > base: reg[r] = signed(b, i + 1, op - base)
+            move(d, reg[r])
+        elif op == 141: stack.append(dict(reg)); out.append(('push',))
+        elif op == 142: reg = stack.pop(); out.append(('pop',))
+        elif op == 139: reg = dict.fromkeys(reg, 0); out.append(('bop', b[i:i + 41]))
+        elif op == 248: out.append(('post', b[i + 5:i + n]))
+        elif op == 249: out.append(('post_post', b[i + 5:i + 6]))
+        elif op == 250: pass
+        else: out.append(('op', b[i:i + n]))
+    return out
+
+if __name__ == '__main__':
+    a = sys.argv[1:]
+    if not a: sys.exit(__doc__.split('\n\n')[1])
+    if a[0] == '-same':
+        r, n = open(a[1], 'rb').read(), strip(open(a[2], 'rb').read())
+        if r == n: sys.exit(0)
+        if canonical(r) == canonical(n):
+            print('xdv-strip-tags: %s: the same operations, movements encoded otherwise' % a[2],
+                  file=sys.stderr)
+            sys.exit(0)
+        sys.exit(1)
+    if a[0] == '-runs':
+        b = open(a[1], 'rb').read()
+        for i, n in ops(b):
+            if b[i] == 250:
+                ctx, rs = runs(b, i)
+                print(ctx, ' '.join('%d:%d' % r for r in rs))
+    else:
+        b = open(a[0], 'rb').read()
+        open(a[1] if len(a) > 1 else a[0], 'wb').write(strip(b))

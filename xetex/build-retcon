@@ -259,4 +259,6 @@ g++ -o "$k/texpresso-xetex" "$k"/obj/*.o "$k/prims.o" $runtime \
   "$ref/engine/teckit-Engine.o" "$ref/engine/xetex-XeTeXOTMath.o" \
   "$ref/common/libcommon.a" -lm -lz $(pkg-config --libs $pkgs)
 
+# the outputs compared without the tags of the nodes (operation 250)
+XDV_COMPARE=${XDV_COMPARE-"$tools/xdv-strip-tags -same"} \
 exec "$tools/compare-xetex" "$ref/texpresso-xetex" "$k/texpresso-xetex" "$work" "$@"
