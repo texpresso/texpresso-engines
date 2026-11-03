@@ -14,13 +14,14 @@ import bisect, os, subprocess, sys
 if len(sys.argv) < 3:
     sys.exit(__doc__.split('\n\n')[1])
 trace, dirs = sys.argv[1], sys.argv[2:]
-files, log, lines, tokens = {}, [], [], []
+files, log, lines, tokens, listed = {}, [], [], [], []
 for r in open(trace, encoding='utf-8', errors='surrogateescape'):
     k, *a = r.rstrip('\n').split(' ', 2 if r[0] == 'f' else 5)
     if k == 'f': files[int(a[0])] = a[1]
     elif k == 'e': log.append(tuple(map(int, a)))
     elif k == 'l': lines.append(tuple(map(int, a)))
     elif k == 't': tokens.append(tuple(map(int, a)))
+    elif k == 'k': listed.append(tuple(map(int, a)))
 
 data = {}
 def contents(serial):
@@ -93,4 +94,37 @@ print('%d tokens: %d from files, %d reduced from ^^, %d end of lines, %d from ps
       '%d lines, %d log entries, %d files; %d mismatches'
       % (len(tokens), counts['file'], counts['reduced'], counts['eol'], counts['pseudo'], counts['none'],
          len(lines), len(log), len(files), bad))
+
+# the tokens read from token lists (with tags carried by commode): their
+# tags should be where they are written, a character token at its
+# character, a control sequence at its escape character; tokens made by
+# the engine (\the, \string, \csname...) have the tag of where it was
+if listed:
+    c = {'char': 0, 'cs': 0, 'eol': 0, 'other': 0, 'zero': 0, 'pseudo': 0, 'none': 0}
+    samples = []
+    for tag, tok in listed:
+        if tag == 0: c['zero'] += 1; continue
+        r = resolve(tag)
+        if r is None: c['none'] += 1; continue
+        f, start, i = r
+        if f < 0: c['pseudo'] += 1; continue
+        t = chars(contents(f), start)
+        if i == len(t):
+            # the end-of-line character, as a space or \\par
+            c['eol'] += 1; continue
+        ch = t[i] if i < len(t) else ''
+        if tok >= 0x1FFFFFF:
+            if ch == '\\' or (i < len(t) and ord(ch) == tok - 0x1FFFFFF - 1): c['cs'] += 1; continue
+        elif ord(ch) == tok % 0x200000 or (i < len(t) and caret(t, i) == tok % 0x200000):
+            c['char'] += 1; continue
+        c['other'] += 1
+        if len(samples) < 12: samples.append((tok, files[f], t, i))
+    print('%d tokens from token lists: %d characters at their tag, %d control sequences at an '
+          'escape, %d at an end of line, %d elsewhere, %d untagged (format), %d from pseudo '
+          'files, %d before the log'
+          % (len(listed), c['char'], c['cs'], c['eol'], c['other'], c['zero'], c['pseudo'],
+             c['none']))
+    for tok, name, t, i in samples:
+        what = 'cs' if tok >= 0x1FFFFFF else 'cmd %d %r' % (tok // 0x200000, chr(tok % 0x200000))
+        print('  %s at %s: %r' % (what, name, t[max(0, i - 20):i] + '|' + t[i:i + 20]))
 sys.exit(1 if bad else 0)

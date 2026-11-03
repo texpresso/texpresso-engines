@@ -31,6 +31,11 @@
 # The engine is patched first, by the patches of ENGINE_PATCH, in order:
 # tools/xetex-input-clock.patch by default (empty for none).
 #
+# With TAGS=1 (and TRAIL=1), the kernel carries tags (lib/trail/tag.ml),
+# annotated by tools/texpresso-xetex.tags or TAG_ANNOTATIONS: the place in
+# the input of each token; with TAG_CHECK=1, hashes of the values, checked
+# at each read (the counts are printed at the end of the runs).
+#
 #   tools/check-texpresso-kernel TEXPRESSO_DIR WORK_DIR DOC...
 #
 # TEXPRESSO_DIR must contain a built reference engine. The report, the
@@ -40,7 +45,7 @@
 set -e
 
 if [ $# -lt 3 ]; then
-  sed -n '2,39s/^# \{0,1\}//p' "$0"; exit 2
+  sed -n '2,44s/^# \{0,1\}//p' "$0"; exit 2
 fi
 
 tools=$(cd "$(dirname "$0")" && pwd)
@@ -70,6 +75,10 @@ trail_flags=
 if [ "${TRAIL:-0}" = 1 ]; then
   trail_flags="-trail $k/entries.c -resume main_control:big_switch -poll main_control -poll get_next -io
     -annotations ${TRAIL_ANNOTATIONS:-$tools/texpresso-xetex.trail}"
+  if [ "${TAGS:-0}" = 1 ]; then
+    trail_flags="$trail_flags -tags ${TAG_ANNOTATIONS:-$tools/texpresso-xetex.tags}"
+    [ "${TAG_CHECK:-0}" = 1 ] && trail_flags="$trail_flags -tag-check"
+  fi
   sed -i 's/tt_run_engine("texpresso.fmt", primary_document, build_date)/random_walk("texpresso.fmt", primary_document, build_date)/' \
     "$k/main/main.c"
   sed -i 's|^#include "kernel.h"$|#include "kernel.h"\ntt_history_t random_walk(const char *, const char *, time_t);|' \
@@ -215,7 +224,8 @@ runtime=
 if [ "${TRAIL:-0}" = 1 ]; then
   gcc -std=gnu11 -O2 -Wall -I "$k" -I "$k/main" -I "$src/include" $includes \
     -c "$k/entries.c" -o "$k/obj/entries.o"
-  for r in kernel_trail kernel_io; do
+  tag_runtime=; [ "${TAGS:-0}" = 1 ] && tag_runtime=kernel_tag
+  for r in kernel_trail kernel_io $tag_runtime; do
     gcc -std=gnu11 -O2 -Wall -c "$tools/../runtime/$r.c" -o "$k/$r.o"
     runtime="$runtime $k/$r.o"
   done

@@ -1,0 +1,16 @@
+# Tags of TeXpresso's XeTeX kernel (boundary -tags, lib/trail/tag.ml): the
+# place in the input of each token, its input clock (as set by
+# tools/xetex-input-clock.patch)
+
+# The place of the last token read, by get_next
+ambient cur_tag
+
+# The token being processed
+tagged cur_tok cur_cs cur_chr cur_cmd
+
+# The tokens of token lists: info(p)
+field mem b32.s0
+
+# Functions of the kernel called by the C++ objects linked as they are
+# (xetex-XeTeXOTMath, teckit-Engine): their types are kept
+outside D2Fix Fix2D getGlyphHeightDepth getFont

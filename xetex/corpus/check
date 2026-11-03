@@ -4,7 +4,8 @@
 # their outputs compared with those of the reference engine, and random
 # walks; with "clock", also the input clock (tools/xetex-input-clock.patch):
 # a build without trail tracing it, each tag of a token read from a file
-# checked by tools/input-clock-check.
+# checked by tools/input-clock-check (with TAGS=1, a build with the tags,
+# whose tokens read from token lists are checked too).
 #
 #   tools/corpus/check TEXPRESSO_DIR WORK_DIR [clock]
 #
@@ -15,7 +16,7 @@
 # copied to WORK_DIR/docs. The variables of check-texpresso-kernel apply
 # (KERNEL_STEPS, KERNEL_WALKS...). Prints the comparisons, then the walks.
 set -e
-if [ $# -lt 2 ]; then sed -n '2,17s/^# \{0,1\}//p' "$0"; exit 2; fi
+if [ $# -lt 2 ]; then sed -n '2,18s/^# \{0,1\}//p' "$0"; exit 2; fi
 T=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$2"; W=$(cd "$2" && pwd)
 D=$W/docs; rm -rf "$D"; mkdir -p "$D"
@@ -29,6 +30,10 @@ for f in "$W"/check/run/new/*/stdout.txt; do
 done
 if [ "$3" = clock ]; then
   c=$W/clock; rm -rf "$c"; mkdir -p "$c/traces"
+  # with TAGS=1, the tags of the tokens read from token lists too, with the
+  # trail but no checkpoint
+  trail=0; [ "${TAGS:-0}" = 1 ] && trail=1
+  TRAIL=$trail KERNEL_START=100000 KERNEL_WALKS=0 KERNEL_HASH=0 \
   INPUT_CLOCK_TRACE=$c/traces ENGINE_PATCH="$T/../xetex-input-clock.patch $T/../xetex-input-clock-trace.patch" \
     "$T/../check-texpresso-kernel" "$1" "$c" "$D"/*.tex "$D/tikz" > "$c/stdout.txt" 2>&1 || status=1
   grep -E '^(SAME|DIFF)' "$c/stdout.txt" | sed 's/^/clock: /'
