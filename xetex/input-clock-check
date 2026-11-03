@@ -3,7 +3,9 @@
 written to INPUT_CLOCK_TRACE): each tag of a token read from a file, resolved
 with the log of the clock alone (as a client would), must give the character
 of the buffer it was read from, decoded from the file; the end-of-line
-character is at the index after the last character of the line.
+character is at the index after the last character of the line. The
+parents of the log make a stack of files: one parent for all the entries
+of a file, and climbing them reaches the main file.
 
   tools/input-clock-check TRACE DIR...
 
@@ -95,6 +97,43 @@ print('%d tokens: %d from files, %d reduced from ^^, %d end of lines, %d from ps
       '%d lines, %d log entries, %d files; %d mismatches'
       % (len(tokens), counts['file'], counts['reduced'], counts['eol'], counts['pseudo'], counts['none'],
          len(lines), len(log), len(files), bad))
+
+# the stack of files: every entry of a file opened once has the same parent,
+# the place where its input level began; climbing the parents from any
+# entry reaches the main file (the first opened), through earlier places
+import re
+opening = re.compile(r'\\(input|include|usepackage|RequirePackage|documentclass|LoadClass'
+                     r'|Load|use|read|openin|font|selectfont|scantokens|IfFileExists|InputIfFileExists)', re.I)
+parents, roots, depth, near, samples = {}, {}, 0, 0, []
+for k, (clock, f, off, parent) in enumerate(log):
+    if f >= 0 and parents.setdefault(f, parent) != parent:
+        bad += 1
+        if bad <= 10: print('file %s: parents %d and %d' % (files[f], parents[f], parent))
+    d, j, seen = 0, k, set()
+    while log[j][3] != 0:
+        p = log[j][3]
+        i = bisect.bisect_right(clocks, p) - 1
+        if i < 0 or p >= log[j][0] or i in seen:
+            bad += 1
+            if bad <= 10: print('entry %d (%s): parent %d before the log, after it or in a cycle'
+                                % (log[j][0], files.get(log[j][1], 'pseudo'), p))
+            break
+        seen.add(i); j = i; d += 1
+    depth = max(depth, d)
+    if log[j][3] == 0 and log[j][1] != 0 and k == j:
+        roots[f] = roots.get(f, 0) + 1
+for f, parent in parents.items():
+    if parent == 0: continue
+    r = resolve(parent)
+    if r[0] < 0: near += 1; continue
+    t = chars(contents(r[0]), r[1])
+    if opening.search(t): near += 1
+    elif len(samples) < 8: samples.append((files[f], files[r[0]], t, r[2]))
+others = sum(roots.values())
+print('%d files opened: %d at a line opening files (\\input, \\usepackage...), %d without parent '
+      'but the main file; nesting up to %d' % (len(parents), near, others, depth))
+for f, g, t, i in samples:
+    print('  %s from %s: %r' % (f, g, t[max(0, i - 30):i] + '|' + t[i:i + 30]))
 
 # the tokens read from token lists (with tags carried by commode): their
 # tags should be where they are written, a character token at its

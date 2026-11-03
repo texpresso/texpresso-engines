@@ -1,7 +1,7 @@
 diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
 --- a/engine/xetex-io.c	2026-11-03 20:49:13.195892407 +0900
-+++ b/engine/xetex-io.c	2026-11-03 22:52:45.816931437 +0900
-@@ -124,6 +124,67 @@
++++ b/engine/xetex-io.c	2026-11-04 00:14:23.718735201 +0900
+@@ -124,6 +124,70 @@
  }
  
  
@@ -14,12 +14,14 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
 +   its bytes (with one for a LF after a CR), and at least one more than its
 +   characters, for the end-of-line character. The log maps the clock back
 +   to files: an entry (clock, file, byte offset) wherever the positions
-+   stop following the bytes of one file, with the tag of the last token
-+   read before (parent: in the file that opened it, for a new file). Pseudo
++   stop following the bytes of one file, with the place of the \input
++   (parent: the last character read from the file opening it, the same for
++   all the entries of a file opened once, resumed after a child). Pseudo
 +   files (\scantokens) have file -1. The files are by serial, the order of
 +   their openings, with their names. All of it is state of the kernel,
 +   restored by the backtracks. */
 +uint32_t input_clock, cur_tag;
++uint32_t input_clock_name_tag, input_clock_opening;
 +input_clock_entry *input_clock_log;
 +int32_t input_clock_log_len, input_clock_log_cap;
 +char **input_clock_files;
@@ -34,7 +36,8 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
 +    input_clock_entry *e = input_clock_log_len ? &input_clock_log[input_clock_log_len - 1] : NULL;
 +
 +    /* a new entry, unless the line continues the bytes of the last one */
-+    if (file < 0 || !e || e->file != file || e->offset + (input_clock - e->clock) != offset) {
++    if (file < 0 || !e || e->file != file || e->offset + (input_clock - e->clock) != offset
++        || e->parent != cur_input.clock_parent) {
 +        if (input_clock_log_len == input_clock_log_cap) {
 +            input_clock_log_cap = input_clock_log_cap ? 2 * input_clock_log_cap : 1024;
 +            input_clock_log = xrealloc(input_clock_log, input_clock_log_cap * sizeof *input_clock_log);
@@ -43,7 +46,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
 +        e->clock = input_clock;
 +        e->file = file;
 +        e->offset = offset;
-+        e->parent = cur_tag;
++        e->parent = cur_input.clock_parent;
 +    }
 +    cur_input.line_base = input_clock;
 +    cur_input.reduced_by = 0;
@@ -69,7 +72,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
  int
  u_open_in(UFILE **f, int32_t filefmt, const char *fopen_mode, int32_t mode, int32_t encodingData)
  {
-@@ -140,11 +201,15 @@
+@@ -140,11 +204,15 @@
      (*f)->savedChar = -1;
      (*f)->skipNextLF = 0;
      (*f)->handle = handle;
@@ -87,7 +90,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
  
          if (B1 == 0xfe && B2 == 0xff)
              mode = UTF16BE;
-@@ -152,18 +217,18 @@
+@@ -152,18 +220,18 @@
              mode = UTF16LE;
          else if (B1 == 0 && B2 != 0) {
              mode = UTF16BE;
@@ -110,7 +113,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
              mode = UTF8;
          }
      }
-@@ -229,6 +294,7 @@
+@@ -229,6 +297,7 @@
          /* NULL 'handle' means this: */
          _tt_abort ("reads from synthetic \"terminal\" file #0 should never happen");
  
@@ -118,7 +121,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
      last = first;
  
      if (f->encodingMode == ICUMAPPING) {
-@@ -241,21 +307,23 @@
+@@ -241,21 +310,23 @@
              byteBuffer = xmalloc(buf_size + 1);
  
          /* Recognize either LF or CR as a line terminator; skip initial LF if prev line ended with CR.  */
@@ -146,7 +149,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
  
          if (i != EOF && i != '\n' && i != '\r')
              buffer_overflow();
-@@ -295,7 +363,7 @@
+@@ -295,7 +366,7 @@
          if (f->skipNextLF) {
              f->skipNextLF = 0;
              if (i == '\n')
@@ -155,7 +158,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
          }
  
          switch (norm) {
-@@ -311,8 +379,10 @@
+@@ -311,8 +382,10 @@
                      while (tmpLen < buf_size && (i = get_uni_c(f)) != EOF && i != '\n' && i != '\r')
                          utf32Buf[tmpLen++] = i;
  
@@ -167,7 +170,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
  
                  /* We didn't get the whole line because our buffer was too small.  */
                  if (i != EOF && i != '\n' && i != '\r')
-@@ -327,8 +397,10 @@
+@@ -327,8 +400,10 @@
                      while (last < buf_size && (i = get_uni_c(f)) != EOF && i != '\n' && i != '\r')
                          buffer[last++] = i;
  
@@ -179,7 +182,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
  
                  /* We didn't get the whole line because our buffer was too small.  */
                  if (i != EOF && i != '\n' && i != '\r')
-@@ -350,6 +422,8 @@
+@@ -350,6 +425,8 @@
      while (last > first && IS_SPC_OR_EOL(buffer[last - 1]))
          --last;
  
@@ -188,7 +191,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
      return true;
  }
  
-@@ -384,25 +458,25 @@
+@@ -384,25 +461,25 @@
  
      switch (f->encodingMode) {
          case UTF8:
@@ -218,7 +221,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
                      if (c < 0x80 || c >= 0xC0)
                          goto bad_utf8;
                      rval <<= 6;
-@@ -412,7 +486,7 @@
+@@ -412,7 +489,7 @@
  
                  bad_utf8:
                      if (c != EOF)
@@ -227,7 +230,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
                  case 5:
                  case 4:
                      bad_utf8_warning();
-@@ -429,14 +503,14 @@
+@@ -429,14 +506,14 @@
              break;
  
          case UTF16BE:
@@ -246,7 +249,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
                      if (lo >= 0xdc00 && lo <= 0xdfff)
                          rval = 0x10000 + (rval - 0xd800) * 0x400 + (lo - 0xdc00);
                      else {
-@@ -449,12 +523,12 @@
+@@ -449,12 +526,12 @@
              break;
  
          case UTF16LE:
@@ -263,7 +266,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
                      if (lo >= 0xdc00 && lo <= 0xdfff)
                          rval = 0x10000 + (rval - 0xd800) * 0x400 + (lo - 0xdc00);
                      else {
-@@ -467,7 +541,7 @@
+@@ -467,7 +544,7 @@
              break;
  
          case RAW:
@@ -295,7 +298,7 @@ diff -ru a/engine/xetex-io.h b/engine/xetex-io.h
  
 diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
 --- a/engine/xetex-xetex0.c	2026-11-03 20:49:13.196887826 +0900
-+++ b/engine/xetex-xetex0.c	2026-11-03 22:52:45.824505072 +0900
++++ b/engine/xetex-xetex0.c	2026-11-04 00:14:36.474727280 +0900
 @@ -3972,6 +3972,7 @@
          while ((last > first) && (buffer[last - 1] == ' ' ))
              last--;
@@ -304,7 +307,44 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
          return true;
      }
  }
-@@ -5173,6 +5174,8 @@
+@@ -5032,6 +5033,36 @@
+     cur_input.state = MID_LINE;
+     cur_input.name = 0;
+     cur_input.synctex_tag = 0;
++    /* the parent of the entries of this level: the place of the name of the
++       file (for \input), or of the last token read, if it is in the stretch
++       of the log of the innermost level of text, opening this one, before
++       what it has read; what it has read otherwise (the place of the macro
++       called there, for a stack of the calls) */
++    cur_input.clock_parent = input_clock_opening ? input_clock_opening : cur_tag;
++    input_clock_opening = 0;
++    for (int32_t k = input_ptr - 1; k >= 0; k--) {
++        input_state_t *s = &input_stack[k];
++        if (s->state != TOKEN_LIST && s->name != 0) {
++            int32_t i = s->loc - 1, lo = 0, hi = input_clock_log_len;
++            if (i > s->limit + 1)
++                i = s->limit + 1;
++            if (i < s->start)
++                i = s->start;
++            uint32_t pos = s->line_base + (uint32_t)(i - s->start)
++                - (i == s->reduced ? s->reduced_by : 0);
++            while (hi - lo > 1) {
++                int32_t m = (lo + hi) / 2;
++                if (input_clock_log[m].clock <= pos)
++                    lo = m;
++                else
++                    hi = m;
++            }
++            if (!(hi > lo && input_clock_log[lo].clock <= cur_input.clock_parent
++                  && cur_input.clock_parent <= pos))
++                cur_input.clock_parent = pos;
++            break;
++        }
++    }
+ }
+ 
+ void
+@@ -5173,6 +5204,8 @@
      if (cur_input.state != TOKEN_LIST) { /*355:*/
      texswitch:
          if (cur_input.loc <= cur_input.limit) {
@@ -313,7 +353,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
              cur_chr = buffer[cur_input.loc];
              cur_input.loc++;
  
-@@ -5251,6 +5254,9 @@
+@@ -5251,6 +5284,9 @@
                                              buffer[k - 1] = c - 64;
                                          d = 2;
                                          cur_input.limit = cur_input.limit - d;
@@ -323,7 +363,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
                                          while (k <= cur_input.limit) {
                                              buffer[k] = buffer[k + d];
                                              k++;
-@@ -5279,6 +5285,9 @@
+@@ -5279,6 +5315,9 @@
                                      buffer[k - 1] = cur_chr;
                                      d = 2 * sup_count - 1;
                                      cur_input.limit = cur_input.limit - d;
@@ -333,7 +373,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
  
                                      while (k <= cur_input.limit) {
                                          buffer[k] = buffer[k + d];
-@@ -5319,6 +5328,9 @@
+@@ -5319,6 +5358,9 @@
                                              buffer[k - 1] = c - 64;
                                          d = 2;
                                          cur_input.limit = cur_input.limit - d;
@@ -343,7 +383,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
                                          while (k <= cur_input.limit) {
                                              buffer[k] = buffer[k + d];
                                              k++;
-@@ -5347,6 +5359,9 @@
+@@ -5347,6 +5389,9 @@
                                      buffer[k - 1] = cur_chr;
                                      d = 2 * sup_count - 1;
                                      cur_input.limit = cur_input.limit - d;
@@ -353,7 +393,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
                                      while (k <= cur_input.limit) {
                                          buffer[k] = buffer[k + d];
                                          k++;
-@@ -5588,6 +5603,9 @@
+@@ -5588,6 +5633,9 @@
          }
      } else if (cur_input.loc != TEX_NULL) { /* if we're inputting from a non-null token list: */
          t = mem[cur_input.loc].b32.s0;
@@ -363,10 +403,26 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
          cur_input.loc = LLIST_link(cur_input.loc);
  
          if (t >= CS_TOKEN_FLAG) {
+@@ -10827,6 +10875,7 @@
+         get_x_token();
+     } while (cur_cmd == SPACER || cur_cmd == RELAX);
+ 
++    input_clock_name_tag = cur_tag;
+     back_input();
+ 
+     if (cur_cmd == LEFT_BRACE) {
+@@ -10966,6 +11015,7 @@
+          * input is saved as the stringpool strings `cur_{name,area,ext}` and the
+          * UTF-8 string `name_of_file`. */
+         scan_file_name();
++        input_clock_opening = input_clock_name_tag;
+     }
+ 
+     pack_file_name(cur_name, cur_area, cur_ext);
 diff -ru a/engine/xetex-xetexd.h b/engine/xetex-xetexd.h
 --- a/engine/xetex-xetexd.h	2026-11-03 20:49:13.197157517 +0900
-+++ b/engine/xetex-xetexd.h	2026-11-03 22:52:45.813887722 +0900
-@@ -349,6 +349,11 @@
++++ b/engine/xetex-xetexd.h	2026-11-04 00:14:23.718663088 +0900
+@@ -349,6 +349,13 @@
      int32_t limit; /* position of end of line in `buffer` */
      int32_t name; /* string number: name of current file or magic value for terminal, etc. */
      int32_t synctex_tag;
@@ -375,16 +431,21 @@ diff -ru a/engine/xetex-xetexd.h b/engine/xetex-xetexd.h
 +       last one (at its first ^), with their number */
 +    uint32_t line_base;
 +    int32_t reduced, reduced_by;
++    /* the parent of the entries of the log for the lines of this level */
++    uint32_t clock_parent;
  } input_state_t;
  
  /* Functions originating in texmfmp.c */
-@@ -497,6 +502,18 @@
+@@ -497,6 +504,21 @@
  extern int32_t input_ptr;
  extern int32_t max_in_stack;
  extern input_state_t cur_input;
 +/* The input clock (see xetex-io.c) */
 +typedef struct { uint32_t clock; int32_t file; uint64_t offset; uint32_t parent; } input_clock_entry;
 +extern uint32_t input_clock, cur_tag;
++/* the place of the first token of the last file name scanned; of the name
++   of the file being opened, for begin_file_reading */
++extern uint32_t input_clock_name_tag, input_clock_opening;
 +extern input_clock_entry *input_clock_log;
 +extern int32_t input_clock_log_len, input_clock_log_cap;
 +extern char **input_clock_files;

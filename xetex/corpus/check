@@ -7,7 +7,11 @@
 # checked by tools/input-clock-check (with TAGS=1, a build with the tags,
 # whose tokens read from token lists are checked too).
 #
-#   tools/corpus/check TEXPRESSO_DIR WORK_DIR [clock]
+#   tools/corpus/check TEXPRESSO_DIR WORK_DIR [clock|clock-only]
+#
+# clock-only skips the run with the trail and the walks; DOCS (names,
+# like "math simple") checks some of the documents only, for quick checks
+# between changes.
 #
 # The documents: simple (TeXpresso's test), test_fc (texstation's, with
 # Latin Modern fonts), math, fonts (fontspec, unicode-math, babel), stress
@@ -16,26 +20,32 @@
 # copied to WORK_DIR/docs. The variables of check-texpresso-kernel apply
 # (KERNEL_STEPS, KERNEL_WALKS...). Prints the comparisons, then the walks.
 set -e
-if [ $# -lt 2 ]; then sed -n '2,18s/^# \{0,1\}//p' "$0"; exit 2; fi
+if [ $# -lt 2 ]; then sed -n '2,23s/^# \{0,1\}//p' "$0"; exit 2; fi
 T=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$2"; W=$(cd "$2" && pwd)
 D=$W/docs; rm -rf "$D"; mkdir -p "$D"
 cp "$T"/*.tex "$D/"; cp -r "$T/tikz" "$D/"
 cp "$(kpsewhich op-ring.png)" "$D/tikz/"
-status=0
-TRAIL=1 "$T/../check-texpresso-kernel" "$1" "$W/check" "$D"/*.tex "$D/tikz" || status=$?
-# the walks
-for f in "$W"/check/run/new/*/stdout.txt; do
-  echo "$(basename "$(dirname "$f")"): $(grep '^walk: [0-9]' "$f" | tail -1)"
+docs=
+for d in ${DOCS:-fonts math simple stress test_fc tikz}; do
+  if [ -d "$D/$d" ]; then docs="$docs $D/$d"; else docs="$docs $D/$d.tex"; fi
 done
-if [ "$3" = clock ]; then
+status=0
+if [ "$3" != clock-only ]; then
+  TRAIL=1 "$T/../check-texpresso-kernel" "$1" "$W/check" $docs || status=$?
+  # the walks
+  for f in "$W"/check/run/new/*/stdout.txt; do
+    echo "$(basename "$(dirname "$f")"): $(grep '^walk: [0-9]' "$f" | tail -1)"
+  done
+fi
+if [ "$3" = clock ] || [ "$3" = clock-only ]; then
   c=$W/clock; rm -rf "$c"; mkdir -p "$c/traces"
   # with TAGS=1, the tags of the tokens read from token lists too, with the
   # trail but no checkpoint
   trail=0; [ "${TAGS:-0}" = 1 ] && trail=1
   TRAIL=$trail KERNEL_START=100000 KERNEL_WALKS=0 KERNEL_HASH=0 \
   INPUT_CLOCK_TRACE=$c/traces ENGINE_PATCH="$T/../xetex-input-clock.patch $T/../xetex-input-clock-trace.patch" \
-    "$T/../check-texpresso-kernel" "$1" "$c" "$D"/*.tex "$D/tikz" > "$c/stdout.txt" 2>&1 || status=1
+    "$T/../check-texpresso-kernel" "$1" "$c" $docs > "$c/stdout.txt" 2>&1 || status=1
   grep -E '^(SAME|DIFF)' "$c/stdout.txt" | sed 's/^/clock: /'
   for t in "$c"/traces/*.trace; do
     r=$("$T/../input-clock-check" "$t" "$c"/run/new/* "$D" "$D/tikz") || status=1
