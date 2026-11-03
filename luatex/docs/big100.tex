@@ -1,0 +1,81 @@
+% A bigger LuaLaTeX test document: OpenType text and math fonts through
+% luaotfload, microtype, babel, TikZ, tables, and Lua code that walks every
+% paragraph and keeps growing tables (pressure on the Lua GC)
+\documentclass[11pt]{article}
+\usepackage{fontspec}
+\usepackage{unicode-math}
+\setmainfont{texgyrepagella-regular.otf}[
+  BoldFont=texgyrepagella-bold.otf, ItalicFont=texgyrepagella-italic.otf,
+  BoldItalicFont=texgyrepagella-bolditalic.otf]
+\setsansfont{texgyreheros-regular.otf}[BoldFont=texgyreheros-bold.otf]
+\setmonofont{lmmono10-regular.otf}
+\setmathfont{texgyrepagella-math.otf}
+\usepackage[english]{babel}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usepackage{lipsum}
+\usepackage{luacode}
+\begin{luacode*}
+  -- statistics of the paragraphs, by word: a table that keeps growing
+  stats = { words = {}, paragraphs = 0, glyphs = 0 }
+  local GLYPH = node.id("glyph")
+  local function count(head)
+    stats.paragraphs = stats.paragraphs + 1
+    local word = {}
+    for n in node.traverse(head) do
+      if n.id == GLYPH then
+        stats.glyphs = stats.glyphs + 1
+        word[#word + 1] = utf8.char(n.char)
+      elseif #word > 0 then
+        local w = table.concat(word)
+        stats.words[w] = (stats.words[w] or 0) + 1
+        word = {}
+      end
+    end
+    return true
+  end
+  luatexbase.add_to_callback("pre_linebreak_filter", count, "stats")
+  function report()
+    local n, top = 0, {}
+    for w, c in pairs(stats.words) do n = n + 1; top[#top + 1] = { w, c } end
+    table.sort(top, function(a, b) return a[2] > b[2] or (a[2] == b[2] and a[1] < b[1]) end)
+    tex.sprint(string.format("%d paragraphs, %d glyphs, %d distinct words. Most frequent: ",
+      stats.paragraphs, stats.glyphs, n))
+    for i = 1, math.min(8, #top) do
+      tex.sprint(string.format("%s (%d)%s", top[i][1], top[i][2], i < 8 and ", " or "."))
+    end
+  end
+  -- text generated in Lua, with string churn
+  function sentence(k)
+    local parts = {}
+    for i = 1, 12 do parts[i] = string.format("w%x", (k * 7919 + i * 104729) % 4096) end
+    tex.sprint(table.concat(parts, " ") .. ".")
+  end
+\end{luacode*}
+\newcommand\chunk[1]{%
+  \section{Section #1}
+  \lipsum[\the\numexpr 1+#1-(#1/150)*150\relax]
+  \textit{\lipsum[\the\numexpr 2+#1-(#1/149)*149\relax][1-3]}
+  \textsf{Generated: \directlua{sentence(#1)}}
+  \begin{equation}
+    \sum_{k=1}^{#1} \frac{\alpha_k^2}{1+\beta_k} = \int_0^{#1} e^{-x^2}\,\mathrm{d}x + \sqrt{\pi}\,\Gamma(#1)
+  \end{equation}
+  \begin{tabular}{lrr}\toprule Item & Value & Square\\\midrule
+    a & #1 & \the\numexpr #1*#1\relax\\ b & \the\numexpr #1+1\relax & \the\numexpr (#1+1)*(#1+1)\relax\\
+  \bottomrule\end{tabular}
+  \ifnum\numexpr #1-(#1/10)*10\relax=0
+    \begin{center}\begin{tikzpicture}[scale=.6]
+      \foreach \i in {0,...,12} \draw[rotate=\i*15+#1] (0,0) -- (2,0) circle (2pt);
+      \draw (0,0) circle (2);
+    \end{tikzpicture}\end{center}
+  \fi
+  \texttt{verbatim-ish \detokenize{\macro{#1}}}
+}
+\begin{document}
+\title{A bigger document}\author{commode}\maketitle
+\newcount\k \k=0
+\loop\ifnum\k<100 \advance\k by 1 \expandafter\chunk\expandafter{\the\k}\repeat
+\section{Statistics}
+\directlua{report()}
+\end{document}

@@ -1,0 +1,28 @@
+\documentclass[oneside,english]{book}
+\usepackage{fontspec}
+\usepackage{url}
+\usepackage{xltabular}
+\usepackage{babel}
+\usepackage{graphicx}
+\usepackage{caption,ifthen}
+\usepackage{csquotes,float}
+\usepackage{geometry}
+\usepackage{hyperref}
+\makeatletter
+\setlength{\skip\footins}{1.5pc plus 5pt minus 2pt}
+
+\usepackage{xeCJK}
+\setCJKmainfont{lmroman10-regular.otf}
+\setCJKsansfont{lmsans10-regular.otf}
+\setCJKmonofont{lmmono10-regular.otf}
+\pagestyle{plain}
+\usepackage{titlesec}
+
+\newfontfamily\alegreyasc{lmsans10-regular.otf}
+\newfontfamily\alegreyascbf{lmsans10-bold.otf}
+
+\begin{document}
+  {test}
+  {\alegreyasc test}
+  {\alegreyascbf test}
+\end{document}

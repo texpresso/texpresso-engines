@@ -1,0 +1,9 @@
+\documentclass{article}
+\usepackage{amsmath}
+\begin{document}
+\section{Hello}\label{s:hello}
+Hello from Lua\TeX: \directlua{tex.print(1+2)} is three. See section~\ref{s:hello}.
+\[ \int_0^1 x^2\,dx = \frac13 \]
+\newcount\n \n=0
+\loop\ifnum\n<3000 \advance\n by 1 Line \the\n\ of filler text, to make a few pages. \repeat
+\end{document}

@@ -1,0 +1,94 @@
+#!/bin/sh
+# Check a backtrackable LuaTeX made by build-kernel, with the system TeX
+# Live: random walks on the documents of tools/luatex/docs, whose last run
+# is compared with a run of the same build without checkpoint, then the
+# times of big100, without checkpoint and with one every 10 steps.
+#
+#   tools/luatex/check LUATEX_DIR BUILD_DIR WORK_DIR [stress]
+#
+# LUATEX_DIR is the source tree given to build-kernel: its LuaTeX makes
+# the format, in WORK_DIR/fmt, once (the kernel cannot write it: its I/O
+# does not handle the compressed format). With "stress", also walks that
+# thin the checkpoints, renumber the generations and pack the checkpoints
+# (big100 with one at each step: about 15 minutes more).
+# The documents:
+# - hello: a page of text, a \directlua and a formula; long: ten times
+#   more text;
+# - big100: 100 sections with OpenType text and math fonts (fontspec,
+#   unicode-math), babel, microtype, TikZ, tables, and Lua code in
+#   pre_linebreak_filter collecting the words of every paragraph in a
+#   growing table: 402 pages.
+# Prints a line for each walk; exits 1 if one differs.
+set -e
+if [ $# -lt 3 ]; then sed -n '2,21s/^# \{0,1\}//p' "$0"; exit 2; fi
+T=$(cd "$(dirname "$0")" && pwd)
+L=$(cd "$1" && pwd); K=$(cd "$2" && pwd); mkdir -p "$3"; W=$(cd "$3" && pwd); stress=$4
+E=$K/luatex
+export TEXMFCNF=/usr/share/texmf-dist/web2c TEXMFROOT=/usr/share TEXMFDIST=/usr/share/texmf-dist
+export TEXMFLOCAL=/usr/local/share/texmf:/usr/share/texmf TEXMFSYSVAR=/var/lib/texmf TEXMFSYSCONFIG=/etc/texmf
+export SOURCE_DATE_EPOCH=1700000000 FORCE_SOURCE_DATE=1
+F=$W/fmt/lualatex.fmt
+if [ ! -f "$F" ]; then
+  mkdir -p "$W/fmt"
+  (cd "$W/fmt" && "$L/build/texk/web2c/luatex" -ini -jobname=lualatex -progname=lualatex \
+     -interaction=nonstopmode lualatex.ini > stdout.txt 2>&1) || true
+  [ -s "$F" ] || { rm -f "$F"; echo "no format, see $W/fmt/stdout.txt"; exit 1; }
+fi
+failed=0
+
+# run DIR DOC VAR=VALUE...: DOC typeset in WORK_DIR/DIR
+run() {
+  d=$W/$1 doc=$2; shift 2
+  rm -rf "$d"; mkdir -p "$d"; cp "$T/docs/$doc.tex" "$d/"
+  (cd "$d" && env "$@" "$E" --fmt="$F" --output-format=dvi -progname=lualatex \
+     -interaction=nonstopmode "$doc.tex" > stdout.txt 2> stderr.txt) || true
+}
+
+# walk LABEL DOC FILES VAR=VALUE...: the walk, compared with ref-DOC on
+# FILES (dvi, log, stdout)
+walk() {
+  label=$1 doc=$2 files=$3; shift 3
+  [ -d "$W/ref-$doc" ] || run "ref-$doc" "$doc" KERNEL_START=100000 KERNEL_WALKS=0 KERNEL_HASH=0
+  dir=walk-$(echo "$label" | tr ' =/' '_-_')
+  run "$dir" "$doc" "$@"
+  d=$W/$dir r=$W/ref-$doc
+  line=$(grep 'walk:' "$d/stderr.txt" | tail -1)
+  note=$(grep 'generations' "$d/stderr.txt" | tail -1 | sed 's/^generations: //')
+  bad=
+  case $line in *" 0 mismatches of the files, 0 of the kernel") ;; *) bad=1 ;; esac
+  for f in $files; do
+    case $f in
+      stdout) grep -v 'walk:' "$d/stdout.txt" | cmp -s - "$r/stdout.txt" || { bad=1; line="$line; stdout differs"; } ;;
+      *) cmp -s "$d/$doc.$f" "$r/$doc.$f" || { bad=1; line="$line; $doc.$f differs"; } ;;
+    esac
+  done
+  [ -z "$bad" ] || failed=1
+  echo "${bad:+FAIL }$label: ${line:-no walk line, see $d/stderr.txt}${note:+ | $note}"
+}
+
+walk "hello 1000/20" hello "dvi log stdout" KERNEL_STEPS=1000 KERNEL_WALKS=20
+walk "hello 200/40" hello "dvi log stdout" KERNEL_STEPS=200 KERNEL_WALKS=40
+walk "long 2000/15" long "dvi log" KERNEL_STEPS=2000 KERNEL_WALKS=15
+walk "big100 20000/20" big100 dvi KERNEL_STEPS=20000 KERNEL_WALKS=20
+
+# the first pass, summing the times of the steps (not the replays)
+d=$W/times; rm -rf "$d"; mkdir -p "$d"; cp "$T/docs/big100.tex" "$d/"
+for cfg in "100000 0" "1 10"; do
+  set -- $cfg
+  (cd "$d" && env KERNEL_TIMES=1 KERNEL_START=$1 KERNEL_EVERY=$2 KERNEL_WALKS=0 KERNEL_HASH=0 "$E" \
+     --fmt="$F" --output-format=dvi -progname=lualatex -interaction=nonstopmode big100.tex 2>&1 > /dev/null) |
+    awk -v c="big100 start=$1 every=$2" '/^time/ {t += $3} END {printf "%-28s first pass %6.0f ms\n", c, t}'
+done
+
+if [ "$stress" = stress ]; then
+  walk "hello 50/200 every=1 keep=5" hello "dvi log" KERNEL_STATS=2 KERNEL_STEPS=50 KERNEL_WALKS=200 \
+    KERNEL_EVERY=1 KERNEL_KEEP=5 KERNEL_SEED=3
+  walk "hello 50/100 every=1" hello "dvi log" KERNEL_STATS=2 KERNEL_STEPS=50 KERNEL_WALKS=100 KERNEL_EVERY=1
+  walk "big100 20000/20 every=2 keep=5" big100 dvi KERNEL_STATS=2 KERNEL_STEPS=20000 KERNEL_WALKS=20 \
+    KERNEL_EVERY=2 KERNEL_KEEP=5 KERNEL_SEED=1
+  walk "big100 20000/20 every=3 keep=8" big100 dvi KERNEL_STATS=2 KERNEL_STEPS=20000 KERNEL_WALKS=20 \
+    KERNEL_EVERY=3 KERNEL_KEEP=8 KERNEL_SEED=7
+  walk "big100 1000/10 every=1" big100 dvi KERNEL_STATS=2 KERNEL_STEPS=1000 KERNEL_WALKS=10 \
+    KERNEL_EVERY=1 KERNEL_SEED=9
+fi
+exit $failed

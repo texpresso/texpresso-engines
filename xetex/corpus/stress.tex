@@ -1,0 +1,30 @@
+\documentclass[twocolumn]{article}
+\usepackage{fontspec}
+\setmainfont{lmroman10-regular.otf}[ItalicFont=lmroman10-italic.otf,BoldFont=lmroman10-bold.otf]
+\usepackage{microtype}
+\usepackage{lipsum,kantlipsum,multicol}
+\usepackage[english,german]{babel}
+\XeTeXinterchartokenstate=1
+\newXeTeXintercharclass\myclass
+\XeTeXcharclass`\!=\myclass
+\XeTeXinterchartoks 0 \myclass = {\,}
+\newwrite\out \immediate\openout\out=\jobname.tmp
+\begin{document}
+\selectlanguage{english}
+\section{Lorem}\lipsum[1-30]\footnote{\kant[1]}
+\section{Kant}\kant[1-20]
+\begin{multicols}{3}\lipsum[31-40]\end{multicols}
+\count255=0
+\loop\ifnum\count255<300 \advance\count255 by 1
+  \immediate\write\out{line \romannumeral\count255\space\the\count255}
+  \expandafter\def\csname m\the\count255\endcsname{\uppercase{x}\number\count255}%
+\repeat
+\immediate\closeout\out
+\newread\in \openin\in=\jobname.tmp \read\in to\x \closein\in Read: \x!
+\csname m42\endcsname \csname m299\endcsname
+\setbox0=\vbox{\hsize=5cm \lipsum[2]}\setbox2=\vsplit0 to 3\baselineskip
+\box2 \box0 \mark{a}\mark{b}
+\halign{#\hfil&&\hfil#\cr a&b&c\cr \noalign{\hrule} dd&eee&f\cr}
+\leaders\hbox{.}\hskip 3cm\relax \discretionary{pre-}{post}{full}
+\selectlanguage{german} Donaudampfschifffahrtsgesellschaftskapitän Straße
+\end{document}

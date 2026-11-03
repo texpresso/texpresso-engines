@@ -1,0 +1,28 @@
+#!/bin/sh
+# Check the backtrackable XeTeX of TeXpresso on the documents of
+# tools/corpus, with tools/check-texpresso-kernel and the trail (TRAIL=1):
+# their outputs compared with those of the reference engine, and random
+# walks.
+#
+#   tools/corpus/check TEXPRESSO_DIR WORK_DIR
+#
+# The documents: simple (TeXpresso's test), test_fc (texstation's, with
+# Latin Modern fonts), math, fonts (fontspec, unicode-math, babel), stress
+# (two columns, microtype, file writes and reads, \vsplit, marks, \halign,
+# interchar tokens), and tikz, with an image of TeX Live (op-ring.png),
+# copied to WORK_DIR/docs. The variables of check-texpresso-kernel apply
+# (KERNEL_STEPS, KERNEL_WALKS...). Prints the comparisons, then the walks.
+set -e
+if [ $# -ne 2 ]; then sed -n '2,14s/^# \{0,1\}//p' "$0"; exit 2; fi
+T=$(cd "$(dirname "$0")" && pwd)
+mkdir -p "$2"; W=$(cd "$2" && pwd)
+D=$W/docs; rm -rf "$D"; mkdir -p "$D"
+cp "$T"/*.tex "$D/"; cp -r "$T/tikz" "$D/"
+cp "$(kpsewhich op-ring.png)" "$D/tikz/"
+status=0
+TRAIL=1 "$T/../check-texpresso-kernel" "$1" "$W/check" "$D"/*.tex "$D/tikz" || status=$?
+# the walks
+for f in "$W"/check/run/new/*/stdout.txt; do
+  echo "$(basename "$(dirname "$f")"): $(grep '^walk: [0-9]' "$f" | tail -1)"
+done
+exit $status
