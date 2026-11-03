@@ -1,6 +1,6 @@
 diff -ru b/engine/xetex-io.c c/engine/xetex-io.c
---- b/engine/xetex-io.c	2026-11-04 00:14:23.718735201 +0900
-+++ c/engine/xetex-io.c	2026-11-04 00:14:23.732646670 +0900
+--- b/engine/xetex-io.c	2026-11-04 00:49:43.387605395 +0900
++++ c/engine/xetex-io.c	2026-11-04 00:49:54.283349529 +0900
 @@ -141,6 +141,24 @@
     restored by the backtracks. */
  uint32_t input_clock, cur_tag;
@@ -26,7 +26,16 @@ diff -ru b/engine/xetex-io.c c/engine/xetex-io.c
  input_clock_entry *input_clock_log;
  int32_t input_clock_log_len, input_clock_log_cap;
  char **input_clock_files;
-@@ -166,7 +184,13 @@
+@@ -207,6 +225,8 @@
+     input_clock_calls[i].parent = parent;
+     input_clock_calls[i].tag = tag;
+     input_clock_call_hash[h] = i;
++    if (input_clock_trace)
++        fprintf(input_clock_trace, "x %d %u %u\n", i, parent, tag);
+     return i;
+ }
+ 
+@@ -230,7 +250,13 @@
          e->file = file;
          e->offset = offset;
          e->parent = cur_input.clock_parent;
@@ -40,7 +49,7 @@ diff -ru b/engine/xetex-io.c c/engine/xetex-io.c
      cur_input.line_base = input_clock;
      cur_input.reduced_by = 0;
      input_clock += bytes > n ? bytes : n;
-@@ -208,6 +232,9 @@
+@@ -272,6 +298,9 @@
      (*f)->serial = input_clock_file_count;
      input_clock_files = xrealloc(input_clock_files, (input_clock_file_count + 1) * sizeof *input_clock_files);
      input_clock_files[input_clock_file_count++] = xstrdup(name_of_file);
@@ -51,27 +60,27 @@ diff -ru b/engine/xetex-io.c c/engine/xetex-io.c
      if (mode == AUTO) {
          /* sniff encoding form */
 diff -ru b/engine/xetex-xetex0.c c/engine/xetex-xetex0.c
---- b/engine/xetex-xetex0.c	2026-11-04 00:14:36.474727280 +0900
-+++ c/engine/xetex-xetex0.c	2026-11-04 00:14:36.487000266 +0900
-@@ -5206,6 +5206,8 @@
-         if (cur_input.loc <= cur_input.limit) {
-             cur_tag = cur_input.line_base + (uint32_t)(cur_input.loc - cur_input.start)
-                 - (cur_input.loc == cur_input.reduced ? cur_input.reduced_by : 0);
+--- b/engine/xetex-xetex0.c	2026-11-04 00:49:43.391706337 +0900
++++ c/engine/xetex-xetex0.c	2026-11-04 00:50:06.400433755 +0900
+@@ -5219,6 +5219,8 @@
+             cur_ctx = cur_input.ctx;
+             cur_placed = true;
+ #endif
 +            if (input_clock_trace)
 +                fprintf(input_clock_trace, "t %u %d\n", cur_tag, (int)buffer[cur_input.loc]);
              cur_chr = buffer[cur_input.loc];
              cur_input.loc++;
  
-@@ -5636,6 +5638,8 @@
-         /* the tokens of the format have no place: the last one read stays */
-         if (kernel_tag_of(t) != 0)
-             cur_tag = kernel_tag_of(t);
+@@ -5653,6 +5655,8 @@
+         cur_ctx = cur_input.ctx;
+         cur_placed = kernel_tag_of(t) != 0;
+ #endif
 +        if (input_clock_trace)
 +            fprintf(input_clock_trace, "k %u %d\n", kernel_tag_of(t), t);
          cur_input.loc = LLIST_link(cur_input.loc);
  
          if (t >= CS_TOKEN_FLAG) {
-@@ -5730,6 +5734,13 @@
+@@ -5747,6 +5751,14 @@
      save_scanner_status = scanner_status;
      save_warning_index = warning_index;
      warning_index = cur_cs;
@@ -79,21 +88,22 @@ diff -ru b/engine/xetex-xetex0.c c/engine/xetex-xetex0.c
 +                              || (cur_cs > EQTB_SIZE && cur_cs <= eqtb_top))
 +        && hash[cur_cs].s1 > 0 && hash[cur_cs].s1 < str_ptr) {
 +        char *name = gettexstring(hash[cur_cs].s1);
-+        fprintf(input_clock_trace, "m %u %s\n", kernel_tag_at(eqtb[cur_cs].b32.s1), name);
++        fprintf(input_clock_trace, "m %u %u %u %s\n", kernel_tag_at(eqtb[cur_cs].b32.s1), cur_tag,
++                cur_ctx, name);
 +        free(name);
 +    }
-     ref_count = cur_chr;
-     r = mem[ref_count].b32.s1;
-     n = 0;
+ #if INPUT_CLOCK_CALLS
+     /* the call: where the name was read, in the caller of the macros it
+        ends (a tail call, whose level is ended before this one begins) */
 diff -ru b/engine/xetex-xetexd.h c/engine/xetex-xetexd.h
---- b/engine/xetex-xetexd.h	2026-11-04 00:14:23.718663088 +0900
-+++ c/engine/xetex-xetexd.h	2026-11-04 00:14:23.732519950 +0900
-@@ -510,6 +510,8 @@
+--- b/engine/xetex-xetexd.h	2026-11-04 00:49:43.387369044 +0900
++++ c/engine/xetex-xetexd.h	2026-11-04 00:49:54.283096908 +0900
+@@ -513,6 +513,8 @@
  /* the place of the first token of the last file name scanned; of the name
     of the file being opened, for begin_file_reading */
  extern uint32_t input_clock_name_tag, input_clock_opening;
 +#include <stdio.h>
 +extern FILE *input_clock_trace;
- extern input_clock_entry *input_clock_log;
- extern int32_t input_clock_log_len, input_clock_log_cap;
- extern char **input_clock_files;
+ /* The contexts of the macro calls (see xetex-io.c), with INPUT_CLOCK_CALLS */
+ #ifndef INPUT_CLOCK_CALLS
+ #define INPUT_CLOCK_CALLS 1

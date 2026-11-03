@@ -29,7 +29,9 @@
 # The annotations are tools/texpresso-xetex.trail, or TRAIL_ANNOTATIONS.
 #
 # The engine is patched first, by the patches of ENGINE_PATCH, in order:
-# tools/xetex-input-clock.patch by default (empty for none).
+# tools/xetex-input-clock.patch by default (empty for none). ENGINE_DEFINES
+# (NAME=VALUE...) are defined for the preprocessing of the engine, like
+# INPUT_CLOCK_CALLS=0 (no stack of the macro calls).
 #
 # With TAGS=1 (and TRAIL=1), the kernel carries tags (lib/trail/tag.ml),
 # annotated by tools/texpresso-xetex.tags or TAG_ANNOTATIONS: the place in
@@ -203,7 +205,8 @@ for d in include layout dpx main; do ln -s "$src/$d" "$e/$d"; done
 cp -r "$src/engine" "$e/engine"
 patch=${ENGINE_PATCH-$tools/xetex-input-clock.patch}
 for p in $patch; do patch -s -d "$e/engine" -p2 < "$p"; done
-( cd "$e" && "$boundary" -cc-system-dirs gcc -D '_gr2_tag_fn(a)=' \
+defines=; for d in ${ENGINE_DEFINES:-}; do defines="$defines -D $d"; done
+( cd "$e" && "$boundary" -cc-system-dirs gcc -D '_gr2_tag_fn(a)=' $defines \
     -I include -I layout -I dpx -I "$texpresso/src/include" $includes \
     -report "$k/report.txt" -header "$k/prims.h" -defaults "$k/prims.c" \
     -interface "$k/kernel.h" -interface-include "$k/main/tectonic_bridge_core.h" \
