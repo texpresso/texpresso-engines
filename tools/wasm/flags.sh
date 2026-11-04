@@ -1,6 +1,10 @@
 # The flags of the wasm builds (sourced): $out is the directory of the
 # libraries (tools/wasm/build-libs), $wasm this directory
-WASM_PORTS="-sUSE_FREETYPE=1 -sUSE_ICU=1 -sUSE_LIBPNG=1 -sUSE_ZLIB=1"
+# The ports, and setjmp/longjmp by wasm exceptions rather than calls
+# through JS (invoke_*), which a JSPI suspension cannot cross (with the C++
+# exceptions of the font manager by wasm exceptions too): flags of
+# every compilation and of the link
+WASM_PORTS="-sUSE_FREETYPE=1 -sUSE_ICU=1 -sUSE_LIBPNG=1 -sUSE_ZLIB=1 -fwasm-exceptions -sSUPPORT_LONGJMP=wasm"
 WASM_CFLAGS="-O2 $WASM_PORTS -I$out/include -I$out/include/harfbuzz -I$wasm/include"
 WASM_LIBS="$out/lib/libharfbuzz.a $out/lib/libgraphite2.a"
 WASM_LDFLAGS="-O2 $WASM_PORTS -sNODERAWFS=1 -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=4GB

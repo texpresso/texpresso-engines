@@ -52,6 +52,8 @@
 # With LIB=DIR (and TRAIL=1 TAGS=1), the kernel is written as a library
 # for the in-process engine of TeXpresso instead (see below), and nothing
 # is checked: tools/check-texpresso-kernel TEXPRESSO_DIR WORK_DIR x.
+# With WASM=... too, the library is an archive for Emscripten, with the
+# link flags of the program in DIR/libs (as for the web app of TeXpresso).
 #
 #   tools/check-texpresso-kernel TEXPRESSO_DIR WORK_DIR DOC...
 #
@@ -255,7 +257,7 @@ if [ -n "${WASM:-}" ]; then
   out=$(cd "$WASM" && pwd) wasm=$tools/wasm
   . "$wasm/flags.sh"
   includes=$WASM_INCLUDES
-  cc=emcc nm=emnm system="-target wasm32-emscripten -cc-system-dirs emcc"
+  cc="emcc -fwasm-exceptions -sSUPPORT_LONGJMP=wasm" nm=emnm system="-target wasm32-emscripten -cc-system-dirs emcc"
   cflags=$WASM_PORTS
 else
   includes=$(pkg-config --cflags-only-I $pkgs | sed 's/-I/-I /g')
@@ -334,16 +336,30 @@ echo "Other undefined symbols of the kernel:" $others
 if [ -n "${LIB:-}" ]; then
   [ "${TRAIL:-0}" = 1 ] && [ "${TAGS:-0}" = 1 ] || { echo "LIB needs TRAIL=1 TAGS=1"; exit 2; }
   mkdir -p "$LIB/include"; lib=$(cd "$LIB" && pwd)
-  ld -r -o "$lib/kernel-all.o" "$k"/obj/*.o "$k/prims.o" $runtime \
-    "$ref"/dpx/*.o "$ref"/layout/*.o \
-    "$ref/engine/teckit-Engine.o" "$ref/engine/xetex-XeTeXOTMath.o"
-  nm -g --defined-only "$lib/kernel-all.o" | awk 'NF == 3 {print $3}' |
-    grep -E '^(tt_run_engine|kernel_.*|input_clock(_.*)?|cur_tag|hi_mem_min|in_initex_mode|mem|pool_ptr|str_ptr|str_start|synctex_enabled|synctex_texpresso_extension|print_char|xetex_tokens)$' \
-    > "$lib/exports.txt"
-  objcopy --keep-global-symbols="$lib/exports.txt" "$lib/kernel-all.o" "$lib/texpresso-kernel.o"
-  rm "$lib/kernel-all.o"
+  exports='^(tt_run_engine|kernel_.*|input_clock(_.*)?|cur_tag|hi_mem_min|in_initex_mode|mem|pool_ptr|str_ptr|str_start|synctex_enabled|synctex_texpresso_extension|print_char|xetex_tokens)$'
+  if [ -n "${WASM:-}" ]; then
+    # wasm (WASM=DIR): an archive, DIR/texpresso-kernel.a (no relocatable
+    # link hiding the other symbols there); the driver links it with the
+    # flags of DIR/libs, the runtime being the allocator of the program;
+    # with the shim of fontconfig (tools/wasm/shim.c)
+    rm -f "$lib/texpresso-kernel.a"
+    emar qcs "$lib/texpresso-kernel.a" "$k"/obj/*.o "$k/prims.o" $runtime \
+      "$out"/obj/dpx/*.o "$out"/obj/layout/*.o "$out/obj/common/shim.o" \
+      "$out/obj/engine/teckit-Engine.o" "$out/obj/engine/xetex-XeTeXOTMath.o"
+    emnm -g --defined-only "$lib/texpresso-kernel.a" 2>/dev/null | awk 'NF == 3 {print $3}' |
+      grep -E "$exports" | sort -u > "$lib/exports.txt"
+  else
+    ld -r -o "$lib/kernel-all.o" "$k"/obj/*.o "$k/prims.o" $runtime \
+      "$ref"/dpx/*.o "$ref"/layout/*.o \
+      "$ref/engine/teckit-Engine.o" "$ref/engine/xetex-XeTeXOTMath.o"
+    nm -g --defined-only "$lib/kernel-all.o" | awk 'NF == 3 {print $3}' |
+      grep -E "$exports" > "$lib/exports.txt"
+    objcopy --keep-global-symbols="$lib/exports.txt" "$lib/kernel-all.o" "$lib/texpresso-kernel.o"
+    rm "$lib/kernel-all.o"
+  fi
   cp "$k/kernel.h" "$k/main/tectonic_bridge_core.h" "$tools/../runtime/kernel_trail.h" \
-    "$tools/../runtime/kernel_io.h" "$lib/include/"
+    "$tools/../runtime/kernel_io.h" "$src/include/tectonic_bridge_core_generated.h" \
+    "$src/include/tectonic_bridge_flate.h" "$lib/include/"
   cat > "$lib/include/kernel_clock.h" <<'EOF2'
 /* The input clock of the kernel (tools/xetex-input-clock.patch), read by
    the outside between the kernel calls */
@@ -390,8 +406,14 @@ extern char *const input_clock_error_texts;
 #define INPUT_CLOCK_SINGLE_BASE 1114113
 #endif
 EOF2
-  echo "-lm -lz $(pkg-config --libs $pkgs)" > "$lib/libs"
-  echo "Kernel library: $lib/texpresso-kernel.o ($(wc -l < "$lib/exports.txt") symbols exported)"
+  if [ -n "${WASM:-}" ]; then
+    # the ports and libraries, the runtime defining malloc
+    echo "$WASM_LIBS $WASM_PORTS -sMALLOC=none" > "$lib/libs"
+    echo "Kernel library: $lib/texpresso-kernel.a ($(wc -l < "$lib/exports.txt") kernel symbols)"
+  else
+    echo "-lm -lz $(pkg-config --libs $pkgs)" > "$lib/libs"
+    echo "Kernel library: $lib/texpresso-kernel.o ($(wc -l < "$lib/exports.txt") symbols exported)"
+  fi
   exit 0
 fi
 
