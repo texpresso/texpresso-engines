@@ -31,7 +31,10 @@
 # The engine is patched first, by the patches of ENGINE_PATCH, in order:
 # tools/xetex-input-clock.patch by default (empty for none). ENGINE_DEFINES
 # (NAME=VALUE...) are defined for the preprocessing of the engine, like
-# INPUT_CLOCK_CALLS=0 (no stack of the macro calls).
+# INPUT_CLOCK_CALLS=0 (no stack of the macro calls). TRAIL_CFLAGS are
+# given to the compilation of the kernel and of the runtime, like
+# -DKERNEL_TRAIL_STATS (counts of the words logged, runtime/kernel_trail.c)
+# or -DKERNEL_TRAIL_ARENA_BITS=33 (a smaller arena, for valgrind).
 #
 # With TAGS=1 (and TRAIL=1), the kernel carries tags (lib/trail/tag.ml),
 # annotated by tools/texpresso-xetex.tags or TAG_ANNOTATIONS: the place in
@@ -220,16 +223,16 @@ for h in prims kernel; do
     "$k/check-$h.c"
 done
 for f in "$k"/src/*.c; do
-  gcc -std=gnu11 -O2 -fno-stack-protector -c "$f" -o "$k/obj/$(basename "$f" .c).o"
+  gcc -std=gnu11 -O2 -fno-stack-protector $TRAIL_CFLAGS -c "$f" -o "$k/obj/$(basename "$f" .c).o"
 done
 gcc -std=gnu11 -O2 -Wall -c "$k/prims.c" -o "$k/prims.o"
 runtime=
 if [ "${TRAIL:-0}" = 1 ]; then
-  gcc -std=gnu11 -O2 -Wall -I "$k" -I "$k/main" -I "$src/include" $includes \
+  gcc -std=gnu11 -O2 -Wall $TRAIL_CFLAGS -I "$k" -I "$k/main" -I "$src/include" $includes \
     -c "$k/entries.c" -o "$k/obj/entries.o"
   tag_runtime=; [ "${TAGS:-0}" = 1 ] && tag_runtime=kernel_tag
   for r in kernel_trail kernel_io $tag_runtime; do
-    gcc -std=gnu11 -O2 -Wall -c "$tools/../runtime/$r.c" -o "$k/$r.o"
+    gcc -std=gnu11 -O2 -Wall $TRAIL_CFLAGS -c "$tools/../runtime/$r.c" -o "$k/$r.o"
     runtime="$runtime $k/$r.o"
   done
 fi

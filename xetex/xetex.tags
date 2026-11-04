@@ -15,6 +15,9 @@ field mem b32.s0
 # each control sequence (equiv); saved and restored at the groups through
 # the save stack, whose values (the tokens of \aftergroup) are tagged
 place eqtb b32.s1
+# only the control sequences need a place, a small part of eqtb (most of
+# it is the tables of the characters): its plane is allocated by chunks
+sparse eqtb
 field save_stack b32.s1
 
 # Functions of the kernel called by the C++ objects linked as they are

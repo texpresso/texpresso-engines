@@ -51,3 +51,10 @@ transient advances positions glyphs
 # they are written above their top before it is raised, as saved(0) before
 # scan_spec, and a checkpoint can be taken at a poll in between (get_next).
 stack str_pool pool_ptr
+
+# The words of mem between its two parts, the variable-size nodes up to
+# lo_mem_max and the one-word nodes from hi_mem_min, are unused: the
+# gap only shrinks (get_avail lowers hi_mem_min before taking its word,
+# get_node raises lo_mem_max after writing the first word above it,
+# without a poll in between)
+gap mem lo_mem_max hi_mem_min

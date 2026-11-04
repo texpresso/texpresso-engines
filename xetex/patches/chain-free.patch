@@ -1,0 +1,415 @@
+diff -ru a/engine/xetex-ini.c b/engine/xetex-ini.c
+--- a/engine/xetex-ini.c
++++ b/engine/xetex-ini.c
+@@ -1702,6 +1702,7 @@
+                 eq_define(p, UNDEFINED_CS, TEX_NULL);
+             }
+ 
++            mem[def_ref].b32.s0 = TEX_NULL;
+             mem[def_ref].b32.s1 = avail;
+             avail = def_ref;
+         } else {
+@@ -2168,6 +2169,7 @@
+     /* "memory locations" */
+ 
+     sort_avail();
++    flatten_avail();
+     var_used = 0;
+     dump_int(lo_mem_max);
+     dump_int(rover);
+@@ -2634,6 +2636,9 @@
+     mem_end = MEM_TOP;
+ 
+     undump_things(mem[hi_mem_min], mem_end + 1 - hi_mem_min);
++    /* the free list of the format: chains of one word */
++    for (p = avail; p != TEX_NULL; p = LLIST_link(p))
++        LLIST_info(p) = TEX_NULL;
+     undump_int(var_used);
+     undump_int(dyn_used);
+ 
+diff -ru a/engine/xetex-linebreak.c b/engine/xetex-linebreak.c
+--- a/engine/xetex-linebreak.c
++++ b/engine/xetex-linebreak.c
+@@ -1037,6 +1037,7 @@
+                         if (LR_ptr != TEX_NULL && mem[LR_ptr].b32.s0 == (L_CODE * (mem[q].b16.s0 / L_CODE) + 3)) {
+                             temp_ptr = LR_ptr;
+                             LR_ptr = mem[temp_ptr].b32.s1;
++                            mem[temp_ptr].b32.s0 = TEX_NULL;
+                             mem[temp_ptr].b32.s1 = avail;
+                             avail = temp_ptr;
+                         }
+@@ -1128,6 +1129,7 @@
+                     if (LR_ptr != TEX_NULL && mem[LR_ptr].b32.s0 == (L_CODE * (mem[q].b16.s0 / L_CODE) + 3)) {
+                         temp_ptr = LR_ptr;
+                         LR_ptr = mem[temp_ptr].b32.s1;
++                        mem[temp_ptr].b32.s0 = TEX_NULL;
+                         mem[temp_ptr].b32.s1 = avail;
+                         avail = temp_ptr;
+                     }
+@@ -1352,6 +1354,7 @@
+                             if (LR_ptr != TEX_NULL && mem[LR_ptr].b32.s0 == (L_CODE * (mem[q].b16.s0 / L_CODE) + 3)) {
+                                 temp_ptr = LR_ptr;
+                                 LR_ptr = mem[temp_ptr].b32.s1;
++                                mem[temp_ptr].b32.s0 = TEX_NULL;
+                                 mem[temp_ptr].b32.s1 = avail;
+                                 avail = temp_ptr;
+                             }
+@@ -2294,6 +2297,7 @@
+                         c = hu[i];
+                         hu[i] = hyf_char;
+                         {
++                            mem[hyf_node].b32.s0 = TEX_NULL;
+                             mem[hyf_node].b32.s1 = avail;
+                             avail = hyf_node;
+                         }
+diff -ru a/engine/xetex-math.c b/engine/xetex-math.c
+--- a/engine/xetex-math.c
++++ b/engine/xetex-math.c
+@@ -194,6 +194,7 @@
+                                     temp_ptr = LR_ptr;
+                                     LR_ptr = mem[temp_ptr].b32.s1;
+                                     {
++                                        mem[temp_ptr].b32.s0 = TEX_NULL;
+                                         mem[temp_ptr].b32.s1 = avail;
+                                         avail = temp_ptr;
+                                     }
+@@ -276,6 +277,7 @@
+                     temp_ptr = LR_ptr;
+                     LR_ptr = mem[temp_ptr].b32.s1;
+                     {
++                        mem[temp_ptr].b32.s0 = TEX_NULL;
+                         mem[temp_ptr].b32.s1 = avail;
+                         avail = temp_ptr;
+                     }
+diff -ru a/engine/xetex-shipout.c b/engine/xetex-shipout.c
+--- a/engine/xetex-shipout.c
++++ b/engine/xetex-shipout.c
+@@ -966,6 +966,7 @@
+                     if (LLIST_info(LR_ptr) == MATH_NODE_end_lr_type(p)) {
+                         temp_ptr = LR_ptr;
+                         LR_ptr = LLIST_link(temp_ptr);
++                        mem[temp_ptr].b32.s0 = TEX_NULL;
+                         LLIST_link(temp_ptr) = avail;
+                         avail = temp_ptr;
+                     } else {
+@@ -1074,12 +1075,14 @@
+ 
+         temp_ptr = LR_ptr;
+         LR_ptr = LLIST_link(temp_ptr);
++        mem[temp_ptr].b32.s0 = TEX_NULL;
+         LLIST_link(temp_ptr) = avail;
+         avail = temp_ptr;
+     }
+ 
+     temp_ptr = LR_ptr;
+     LR_ptr = LLIST_link(temp_ptr);
++    mem[temp_ptr].b32.s0 = TEX_NULL;
+     LLIST_link(temp_ptr) = avail;
+     avail = temp_ptr;
+ 
+@@ -1627,6 +1630,7 @@
+                         } else {
+                             temp_ptr = LR_ptr;
+                             LR_ptr = LLIST_link(temp_ptr);
++                            mem[temp_ptr].b32.s0 = TEX_NULL;
+                             LLIST_link(temp_ptr) = avail;
+                             avail = temp_ptr;
+ 
+diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
+--- a/engine/xetex-xetex0.c
++++ b/engine/xetex-xetex0.c
+@@ -173,9 +173,18 @@
+ {
+     int32_t p;
+     p = avail;
+-    if (p != TEX_NULL)
+-        avail = LLIST_link(avail);
+-    else if (mem_end < MEM_TOP) {
++    if (p != TEX_NULL) {
++        /* the free list is a list of chains, each the rest of its first
++           word in the info of that word (flush_list) */
++        int32_t q = LLIST_info(p), r = LLIST_link(p);
++        if (q == TEX_NULL)
++            avail = r;
++        else {
++            LLIST_info(q) = LLIST_link(q);
++            LLIST_link(q) = r;
++            avail = q;
++        }
++    } else if (mem_end < MEM_TOP) {
+         mem_end++;
+         p = mem_end;
+     } else {
+@@ -193,18 +202,37 @@
+ 
+ void flush_list(int32_t p)
+ {
+-    int32_t q, r;
++    /* the list becomes a chain of the free list, without walking it */
+     if (p != TEX_NULL) {
+-        r = p;
+-        do {
+-            q = r;
+-            r = LLIST_link(r);
+-        } while (!(r == TEX_NULL));
+-        mem[q].b32.s1 = avail;
++        LLIST_info(p) = LLIST_link(p);
++        LLIST_link(p) = avail;
+         avail = p;
+     }
+ }
+ 
++/* The free list as one list of words, for a format */
++void flatten_avail(void)
++{
++    int32_t h = avail, r = TEX_NULL;
++    while (h != TEX_NULL) {
++        int32_t next = LLIST_link(h), p = h;
++        h = LLIST_info(h);
++        /* the first word, then the rest of its chain */
++        LLIST_info(p) = TEX_NULL;
++        LLIST_link(p) = r;
++        r = p;
++        while (h != TEX_NULL) {
++            int32_t t = LLIST_link(h);
++            LLIST_info(h) = TEX_NULL;
++            LLIST_link(h) = r;
++            r = h;
++            h = t;
++        }
++        h = next;
++    }
++    avail = r;
++}
++
+ int32_t get_node(int32_t s)
+ {
+     int32_t p;
+@@ -1308,6 +1336,7 @@
+         q = mem[p].b32.s1;
+ 
+         if (is_char_node(p)) {
++            mem[p].b32.s0 = TEX_NULL;
+             mem[p].b32.s1 = avail;
+             avail = p;
+         } else {
+@@ -1640,6 +1669,7 @@
+ 
+     mem[q].b32.s1 = TEX_NULL;
+     q = mem[h].b32.s1;
++    mem[h].b32.s0 = TEX_NULL;
+     mem[h].b32.s1 = avail;
+     avail = h;
+     return q;
+@@ -1723,6 +1753,7 @@
+ void pop_nest(void)
+ {
+     {
++        mem[cur_list.head].b32.s0 = TEX_NULL;
+         mem[cur_list.head].b32.s1 = avail;
+         avail = cur_list.head;
+     }
+@@ -3982,6 +4013,7 @@
+     p = mem[pseudo_files].b32.s1;
+     q = mem[pseudo_files].b32.s0;
+     {
++        mem[pseudo_files].b32.s0 = TEX_NULL;
+         mem[pseudo_files].b32.s1 = avail;
+         avail = pseudo_files;
+     }
+@@ -5836,13 +5868,7 @@
+                     unbalance = 1;
+ 
+                     while (true) {
+-                        q = avail;
+-                        if (q == TEX_NULL) {
+-                            q = get_avail();
+-                        } else {
+-                            avail = mem[q].b32.s1;
+-                            mem[q].b32.s1 = TEX_NULL;
+-                        }
++                        q = get_avail();
+ 
+                         mem[p].b32.s1 = q;
+                         mem[q].b32.s0 = cur_tok;
+@@ -5940,10 +5966,12 @@
+             if (s != TEX_NULL) { /*418:*/
+                 if (m == 1 && mem[p].b32.s0 < RIGHT_BRACE_LIMIT) {
+                     mem[rbrace_ptr].b32.s1 = TEX_NULL;
++                    mem[p].b32.s0 = TEX_NULL;
+                     mem[p].b32.s1 = avail;
+                     avail = p;
+                     p = mem[TEMP_HEAD].b32.s1;
+                     pstack[n] = mem[p].b32.s1;
++                    mem[p].b32.s0 = TEX_NULL;
+                     mem[p].b32.s1 = avail;
+                     avail = p;
+                 } else {
+@@ -8302,6 +8330,7 @@
+                     dig[kk - 1] = mem[p].b32.s0;
+                     q = p;
+                     p = LLIST_link(p);
++                    mem[q].b32.s0 = TEX_NULL;
+                     mem[q].b32.s1 = avail;
+                     avail = q;
+                 }
+@@ -9030,6 +9059,7 @@
+  found:
+     q = mem[def_ref].b32.s1;
+     {
++        mem[def_ref].b32.s0 = TEX_NULL;
+         mem[def_ref].b32.s1 = avail;
+         avail = def_ref;
+     }
+@@ -9174,14 +9204,7 @@
+                 t = MAX_CHAR_VAL * cat + t;
+         }
+ 
+-        q = avail;
+-
+-        if (q == TEX_NULL) {
+-            q = get_avail();
+-        } else {
+-            avail = LLIST_link(q);
+-            LLIST_link(q) = TEX_NULL;
+-        }
++        q = get_avail();
+ 
+         LLIST_link(p) = q;
+         LLIST_info(q) = t;
+@@ -9241,14 +9264,7 @@
+ 
+                 {
+                     {
+-                        q = avail;
+-                        if (q == TEX_NULL)
+-                            q = get_avail();
+-                        else {
+-
+-                            avail = mem[q].b32.s1;
+-                            mem[q].b32.s1 = TEX_NULL;
+-                        }
++                        q = get_avail();
+                     }
+                     mem[p].b32.s1 = q;
+                     mem[q].b32.s0 = mem[r].b32.s0;
+@@ -9353,6 +9369,7 @@
+         warning_index = save_warning_index;
+         scanner_status = save_scanner_status;
+         begin_token_list(mem[def_ref].b32.s1, INSERTED);
++        mem[def_ref].b32.s0 = TEX_NULL;
+         mem[def_ref].b32.s1 = avail;
+         avail = def_ref;
+         def_ref = save_def_ref;
+@@ -12371,6 +12388,7 @@
+                                 temp_ptr = LR_ptr;
+                                 LR_ptr = mem[temp_ptr].b32.s1;
+                                 {
++                                    mem[temp_ptr].b32.s0 = TEX_NULL;
+                                     mem[temp_ptr].b32.s1 = avail;
+                                     avail = temp_ptr;
+                                 }
+@@ -12552,6 +12570,7 @@
+                     temp_ptr = LR_ptr;
+                     LR_ptr = mem[temp_ptr].b32.s1;
+                     {
++                        mem[temp_ptr].b32.s0 = TEX_NULL;
+                         mem[temp_ptr].b32.s1 = avail;
+                         avail = temp_ptr;
+                     }
+@@ -12576,6 +12595,7 @@
+             temp_ptr = LR_ptr;
+             LR_ptr = mem[temp_ptr].b32.s1;
+             {
++                mem[temp_ptr].b32.s0 = TEX_NULL;
+                 mem[temp_ptr].b32.s1 = avail;
+                 avail = temp_ptr;
+             }
+@@ -12893,10 +12913,12 @@
+ {
+     int32_t p;
+     {
++        mem[cur_head].b32.s0 = TEX_NULL;
+         mem[cur_head].b32.s1 = avail;
+         avail = cur_head;
+     }
+     {
++        mem[cur_pre_head].b32.s0 = TEX_NULL;
+         mem[cur_pre_head].b32.s1 = avail;
+         avail = cur_pre_head;
+     }
+@@ -15618,6 +15640,7 @@
+                             temp_ptr = LR_ptr;
+                             LR_ptr = mem[temp_ptr].b32.s1;
+                             {
++                                mem[temp_ptr].b32.s0 = TEX_NULL;
+                                 mem[temp_ptr].b32.s1 = avail;
+                                 avail = temp_ptr;
+                             }
+@@ -16241,6 +16264,7 @@
+     }
+ 
+     begin_token_list(mem[def_ref].b32.s1, BACKED_UP);
++    mem[def_ref].b32.s0 = TEX_NULL;
+     mem[def_ref].b32.s1 = avail;
+     avail = def_ref;
+ }
+@@ -17989,14 +18013,7 @@
+     }
+ 
+     {
+-        lig_stack = avail;
+-        if (lig_stack == TEX_NULL)
+-            lig_stack = get_avail();
+-        else {
+-
+-            avail = mem[lig_stack].b32.s1;
+-            mem[lig_stack].b32.s1 = TEX_NULL;
+-        }
++        lig_stack = get_avail();
+     }
+ 
+     mem[lig_stack].b16.s1 = main_f;
+@@ -18067,6 +18084,7 @@
+     if ((effective_char(false, main_f, cur_chr) > font_ec[main_f])
+                               || (effective_char(false, main_f, cur_chr) < font_bc[main_f])) {
+         char_warning(main_f, cur_chr);
++        mem[lig_stack].b32.s0 = TEX_NULL;
+         mem[lig_stack].b32.s1 = avail;
+         avail = lig_stack;
+         goto big_switch;
+@@ -18076,6 +18094,7 @@
+ 
+     if (!(main_i.s3 > 0)) {
+         char_warning(main_f, cur_chr);
++        mem[lig_stack].b32.s0 = TEX_NULL;
+         mem[lig_stack].b32.s1 = avail;
+         avail = lig_stack;
+         goto big_switch;
+@@ -18164,14 +18183,7 @@
+     }
+ 
+     {
+-        lig_stack = avail;
+-        if (lig_stack == TEX_NULL)
+-            lig_stack = get_avail();
+-        else {
+-
+-            avail = mem[lig_stack].b32.s1;
+-            mem[lig_stack].b32.s1 = TEX_NULL;
+-        }
++        lig_stack = get_avail();
+     }
+ 
+     mem[lig_stack].b16.s1 = main_f;
+diff -ru a/engine/xetex-xetexd.h b/engine/xetex-xetexd.h
+--- a/engine/xetex-xetexd.h
++++ b/engine/xetex-xetexd.h
+@@ -736,6 +736,7 @@
+ void runaway(void);
+ int32_t get_avail(void);
+ void flush_list(int32_t p);
++void flatten_avail(void);
+ int32_t get_node(int32_t s);
+ void free_node(int32_t p, int32_t s);
+ int32_t new_null_box(void);

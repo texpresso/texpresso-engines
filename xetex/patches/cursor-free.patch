@@ -1,0 +1,113 @@
+diff -ru a/engine/xetex-ini.c b/engine/xetex-ini.c
+--- a/engine/xetex-ini.c
++++ b/engine/xetex-ini.c
+@@ -97,6 +97,7 @@
+ int32_t hi_mem_min;
+ int32_t var_used, dyn_used;
+ int32_t avail;
++int32_t avail_cursor, avail_lists;
+ int32_t mem_end;
+ int32_t rover;
+ int32_t last_leftmost_char;
+@@ -2168,6 +2169,7 @@
+     /* "memory locations" */
+ 
+     sort_avail();
++    flatten_avail();
+     var_used = 0;
+     dump_int(lo_mem_max);
+     dump_int(rover);
+@@ -2630,6 +2632,7 @@
+         goto bad_fmt;
+     else
+         avail = x;
++    avail_cursor = avail_lists = TEX_NULL;
+ 
+     mem_end = MEM_TOP;
+ 
+@@ -3260,6 +3263,7 @@
+     NODE_type(PAGE_HEAD) = GLUE_NODE;
+     mem[PAGE_HEAD].b16.s0 = NORMAL;
+     avail = TEX_NULL;
++    avail_cursor = avail_lists = TEX_NULL;
+     mem_end = MEM_TOP;
+     hi_mem_min = PRE_ADJUST_HEAD;
+     var_used = 20;
+diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
+--- a/engine/xetex-xetex0.c
++++ b/engine/xetex-xetex0.c
+@@ -175,7 +175,15 @@
+     p = avail;
+     if (p != TEX_NULL)
+         avail = LLIST_link(avail);
+-    else if (mem_end < MEM_TOP) {
++    else if (avail_cursor != TEX_NULL || avail_lists != TEX_NULL) {
++        /* the next word of the lists freed whole */
++        if (avail_cursor == TEX_NULL) {
++            avail_cursor = avail_lists;
++            avail_lists = LLIST_info(avail_lists);
++        }
++        p = avail_cursor;
++        avail_cursor = LLIST_link(p);
++    } else if (mem_end < MEM_TOP) {
+         mem_end++;
+         p = mem_end;
+     } else {
+@@ -193,18 +201,30 @@
+ 
+ void flush_list(int32_t p)
+ {
+-    int32_t q, r;
++    /* kept whole, without walking it */
+     if (p != TEX_NULL) {
+-        r = p;
+-        do {
+-            q = r;
+-            r = LLIST_link(r);
+-        } while (!(r == TEX_NULL));
+-        mem[q].b32.s1 = avail;
+-        avail = p;
++        LLIST_info(p) = avail_lists;
++        avail_lists = p;
+     }
+ }
+ 
++/* The free list as one list of words, for a format */
++void flatten_avail(void)
++{
++    do {
++        while (avail_cursor != TEX_NULL) {
++            int32_t p = avail_cursor;
++            avail_cursor = LLIST_link(p);
++            LLIST_link(p) = avail;
++            avail = p;
++        }
++        if (avail_lists != TEX_NULL) {
++            avail_cursor = avail_lists;
++            avail_lists = LLIST_info(avail_lists);
++        }
++    } while (avail_cursor != TEX_NULL);
++}
++
+ int32_t get_node(int32_t s)
+ {
+     int32_t p;
+diff -ru a/engine/xetex-xetexd.h b/engine/xetex-xetexd.h
+--- a/engine/xetex-xetexd.h
++++ b/engine/xetex-xetexd.h
+@@ -455,6 +455,7 @@
+ extern int32_t hi_mem_min;
+ extern int32_t var_used, dyn_used;
+ extern int32_t avail;
++extern int32_t avail_cursor, avail_lists;
+ extern int32_t mem_end;
+ extern int32_t rover;
+ extern int32_t last_leftmost_char;
+@@ -736,6 +737,7 @@
+ void runaway(void);
+ int32_t get_avail(void);
+ void flush_list(int32_t p);
++void flatten_avail(void);
+ int32_t get_node(int32_t s);
+ void free_node(int32_t p, int32_t s);
+ int32_t new_null_box(void);

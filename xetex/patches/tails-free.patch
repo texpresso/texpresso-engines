@@ -1,0 +1,94 @@
+diff -ru a/engine/xetex-ini.c b/engine/xetex-ini.c
+--- a/engine/xetex-ini.c
++++ b/engine/xetex-ini.c
+@@ -150,6 +150,7 @@
+ int32_t warning_index;
+ int32_t def_ref;
+ int32_t *param_stack;
++int32_t *param_tail;
+ int32_t param_ptr;
+ int32_t max_param_stack;
+ int32_t align_state;
+@@ -162,6 +163,7 @@
+ int32_t cur_mark[5];
+ unsigned char long_state;
+ int32_t pstack[9];
++int32_t ptail[9];
+ int32_t cur_val;
+ int32_t cur_val1;
+ unsigned char cur_val_level;
+@@ -3510,6 +3512,7 @@
+     free(source_filename_stack);
+     free(full_source_filename_stack);
+     free(param_stack);
++    free(param_tail);
+     free(hyph_word);
+     free(hyph_list);
+     free(hyph_link);
+@@ -3618,6 +3621,7 @@
+     source_filename_stack = xmalloc_array(str_number, max_in_open);
+     full_source_filename_stack = xmalloc_array(str_number, max_in_open);
+     param_stack = xmalloc_array(int32_t, param_size);
++    param_tail = xmalloc_array(int32_t, param_size);
+     hyph_word = xmalloc_array(str_number, hyph_size);
+     hyph_list = xmalloc_array(int32_t, hyph_size);
+     hyph_link = xmalloc_array(hyph_pointer, hyph_size);
+diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
+--- a/engine/xetex-xetex0.c
++++ b/engine/xetex-xetex0.c
+@@ -4944,7 +4944,11 @@
+                 while (param_ptr > cur_input.limit) {
+ 
+                     param_ptr--;
+-                    flush_list(param_stack[param_ptr]);
++                    /* the list from its first word to its last */
++                    if (param_stack[param_ptr] != TEX_NULL) {
++                        mem[param_tail[param_ptr]].b32.s1 = avail;
++                        avail = param_stack[param_ptr];
++                    }
+                 }
+         }
+     } else if (cur_input.index == U_TEMPLATE) {
+@@ -5944,10 +5948,12 @@
+                     avail = p;
+                     p = mem[TEMP_HEAD].b32.s1;
+                     pstack[n] = mem[p].b32.s1;
++                    ptail[n] = rbrace_ptr;
+                     mem[p].b32.s1 = avail;
+                     avail = p;
+                 } else {
+                     pstack[n] = mem[TEMP_HEAD].b32.s1;
++                    ptail[n] = p;
+                 }
+ 
+                 n++;
+@@ -5983,7 +5989,10 @@
+         }
+ 
+         for (m = 0; m <= n - 1; m++)
++        {
+             param_stack[param_ptr + m] = pstack[m];
++            param_tail[param_ptr + m] = ptail[m];
++        }
+ 
+         param_ptr += n;
+     }
+diff -ru a/engine/xetex-xetexd.h b/engine/xetex-xetexd.h
+--- a/engine/xetex-xetexd.h
++++ b/engine/xetex-xetexd.h
+@@ -508,6 +508,7 @@
+ extern int32_t warning_index;
+ extern int32_t def_ref;
+ extern int32_t *param_stack;
++extern int32_t *param_tail;
+ extern int32_t param_ptr;
+ extern int32_t max_param_stack;
+ extern int32_t align_state;
+@@ -520,6 +521,7 @@
+ extern int32_t cur_mark[5];
+ extern unsigned char long_state;
+ extern int32_t pstack[9];
++extern int32_t ptail[9];
+ extern int32_t cur_val;
+ extern int32_t cur_val1;
+ extern unsigned char cur_val_level;
