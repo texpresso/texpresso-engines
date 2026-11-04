@@ -1,5 +1,5 @@
 # Annotations of the primitives of TeXpresso's XeTeX kernel, for the trail
-# (boundary -annotations); see lib/trail/trail.ml for the directives.
+# (boundary -annotations); see doc/annotations.md for the directives.
 
 # createLayoutEngine frees the language string
 gives createLayoutEngine language
