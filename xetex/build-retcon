@@ -273,7 +273,7 @@ for p in $patch; do patch -s -d "$e/engine" -p2 < "$p"; done
 defines=; for d in ${ENGINE_DEFINES:-}; do defines="$defines -D $d"; done
 # the queries of the input clock, called only by a driver
 also=; case "$patch" in *xetex-input-clock.patch*)
-  also=; for f in cs_lookup cs_place cs_next cs_name catcode; do
+  also=; for f in cs_lookup cs_place cs_next cs_name cs_text catcode; do
     also="$also -also-entry input_clock_$f"; done;; esac
 ( cd "$e" && "$boundary" $system -D '_gr2_tag_fn(a)=' $defines \
     -I include -I layout -I dpx -I "$texpresso/src/include" $includes \
@@ -369,6 +369,8 @@ uint32_t input_clock_cs_place(int32_t p, int32_t *kind);
 int32_t input_clock_cs_next(int32_t p);
 int32_t input_clock_cs_name(int32_t p, int32_t *name, int32_t max);
 int32_t input_clock_catcode(int32_t c);
+/* the replacement text of a macro (code points; -1: not a macro) */
+int32_t input_clock_cs_text(int32_t p, int32_t *text, int32_t max);
 /* The history of the meanings and catcodes: each change at its clock,
    with the value it replaces (p >= 0: a control sequence, its kind and
    place; p = -1 - c: the catcode of c) */
