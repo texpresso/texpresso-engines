@@ -25,7 +25,7 @@
 # backtracking to the last checkpoint before it, checking the state at
 # each step (unless KERNEL_HASH=0) and taking a checkpoint at the end;
 # then it runs to the end, and commits its files, compared with those of
-# the reference engine. With KERNEL_TRAIL_DUMP=PREFIX, the hashes of the
+# the reference engine (KERNEL_WALKS=-1: the first run only, for timings). With KERNEL_TRAIL_DUMP=PREFIX, the hashes of the
 # blocks of the kernel are written at each step of the first run and at
 # the mismatches (PREFIX.first.STEP, PREFIX.walk.STEP); with KERNEL_STATS
 # set, the statistics of the runtime before the end.
@@ -201,6 +201,13 @@ tt_history_t random_walk(const char *format, const char *input, time_t date)
   /* the state after [at] steps is checked at index [at - 1] */
   if (n == 0) {
     fprintf(stderr, "walk: the document ends before step %ld\n", start);
+    return r;
+  }
+  /* KERNEL_WALKS=-1: the first run only, its checkpoint live to the end
+     (for the timings) */
+  if (walks < 0) {
+    if (getenv("KERNEL_STATS")) kernel_trail_stats(stderr);
+    kernel_trail_release(cps[0].c);
     return r;
   }
   for (int w = 0; w < walks; w++) {
