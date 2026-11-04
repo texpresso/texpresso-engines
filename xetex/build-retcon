@@ -271,11 +271,14 @@ cp -r "$src/engine" "$e/engine"
 patch=${ENGINE_PATCH-$tools/xetex-input-clock.patch}
 for p in $patch; do patch -s -d "$e/engine" -p2 < "$p"; done
 defines=; for d in ${ENGINE_DEFINES:-}; do defines="$defines -D $d"; done
+# the queries of the input clock, called only by a driver
+also=; case "$patch" in *xetex-input-clock.patch*)
+  also="-also-entry input_clock_cs_lookup -also-entry input_clock_cs_place";; esac
 ( cd "$e" && "$boundary" $system -D '_gr2_tag_fn(a)=' $defines \
     -I include -I layout -I dpx -I "$texpresso/src/include" $includes \
     -report "$k/report.txt" -header "$k/prims.h" -defaults "$k/prims.c" \
     -interface "$k/kernel.h" -interface-include "$k/main/tectonic_bridge_core.h" \
-    -out-dir "$k/src" $trail_flags \
+    -out-dir "$k/src" $trail_flags $also \
     engine/*.c -outside dpx/*.c main/*.c 2> "$k/warnings.txt" )
 head -1 "$k/report.txt"; grep '^Primitive' "$k/report.txt"
 
@@ -355,6 +358,11 @@ extern char **const input_clock_files;
 extern const int32_t input_clock_file_count;
 extern input_clock_call *const input_clock_calls;
 extern const int32_t input_clock_call_count;
+/* Queries (they change nothing): the control sequence of a name (code
+   points), and the place of the definition of its meaning (0: none), with
+   its kind (0 undefined, 1 a macro, 2 something else) */
+int32_t input_clock_cs_lookup(const int32_t *name, int32_t len);
+uint32_t input_clock_cs_place(int32_t p, int32_t *kind);
 #endif
 EOF2
   echo "-lm -lz $(pkg-config --libs $pkgs)" > "$lib/libs"

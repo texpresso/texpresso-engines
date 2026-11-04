@@ -29,8 +29,8 @@ diff -ru a/engine/xetex-ini.c b/engine/xetex-ini.c
  
 diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
 --- a/engine/xetex-io.c	2026-11-04 13:54:50.141373952 +0900
-+++ b/engine/xetex-io.c	2026-11-04 13:54:50.150681156 +0900
-@@ -124,6 +124,196 @@
++++ b/engine/xetex-io.c	2026-11-04 15:30:23.195060530 +0900
+@@ -124,6 +124,248 @@
  }
  
  
@@ -118,6 +118,58 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
 +    input_clock_calls[i].tag = tag;
 +    input_clock_call_hash[h] = i;
 +    return i;
++}
++
++/* Queries of the driver, between the steps of the kernel; they change
++   nothing. The control sequence named [name] (code points), as id_lookup
++   finds it, or 0 (undefined_control_sequence) when there is none */
++int32_t
++input_clock_cs_lookup(const int32_t *name, int32_t len)
++{
++    int32_t h = 0, p, k, ll = len;
++    pool_pointer q, e;
++
++    if (len == 0)
++        return NULL_CS;
++    if (len == 1)
++        return SINGLE_BASE + name[0];
++    for (k = 0; k < len; k++) {
++        h = h + h + name[k];
++        while (h >= HASH_PRIME)
++            h = h - 8501;
++        if (name[k] >= 65536L)
++            ll++;
++    }
++    for (p = h + HASH_BASE; ; p = hash[p].s0) {
++        if (hash[p].s1 >= 65536L && length(hash[p].s1) == ll) {
++            q = str_start[hash[p].s1 - 65536L];
++            e = q + ll;
++            for (k = 0; k < len && q < e; k++) {
++                int32_t c = str_pool[q++];
++                if (c >= 0xD800 && c < 0xDC00 && q < e)
++                    c = 65536L + (c - 0xD800) * 1024 + (str_pool[q++] - 0xDC00);
++                if (c != name[k])
++                    break;
++            }
++            if (k == len && q == e)
++                return p;
++        }
++        if (hash[p].s0 == 0)
++            return UNDEFINED_CONTROL_SEQUENCE;
++    }
++}
++
++/* The place where the current meaning of the control sequence [p] was
++   given (the name in the definition), 0 when it has none (a primitive,
++   a definition of the format); its kind in [kind]: 0 undefined, 1 a
++   macro, 2 something else (a primitive, a register, a character...) */
++uint32_t
++input_clock_cs_place(int32_t p, int32_t *kind)
++{
++    int32_t t = eqtb[p].b16.s1;
++
++    *kind = t == UNDEFINED_CS ? 0 : t >= CALL && t <= LONG_OUTER_CALL ? 1 : 2;
++    return kernel_tag_at(eqtb[p].b32.s1);
 +}
 +
 +#if INPUT_CLOCK_NODES
@@ -227,7 +279,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
  int
  u_open_in(UFILE **f, int32_t filefmt, const char *fopen_mode, int32_t mode, int32_t encodingData)
  {
-@@ -140,11 +330,15 @@
+@@ -140,11 +382,15 @@
      (*f)->savedChar = -1;
      (*f)->skipNextLF = 0;
      (*f)->handle = handle;
@@ -245,7 +297,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
  
          if (B1 == 0xfe && B2 == 0xff)
              mode = UTF16BE;
-@@ -152,18 +346,18 @@
+@@ -152,18 +398,18 @@
              mode = UTF16LE;
          else if (B1 == 0 && B2 != 0) {
              mode = UTF16BE;
@@ -268,7 +320,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
              mode = UTF8;
          }
      }
-@@ -229,6 +423,7 @@
+@@ -229,6 +475,7 @@
          /* NULL 'handle' means this: */
          _tt_abort ("reads from synthetic \"terminal\" file #0 should never happen");
  
@@ -276,7 +328,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
      last = first;
  
      if (f->encodingMode == ICUMAPPING) {
-@@ -241,21 +436,23 @@
+@@ -241,21 +488,23 @@
              byteBuffer = xmalloc(buf_size + 1);
  
          /* Recognize either LF or CR as a line terminator; skip initial LF if prev line ended with CR.  */
@@ -304,7 +356,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
  
          if (i != EOF && i != '\n' && i != '\r')
              buffer_overflow();
-@@ -295,7 +492,7 @@
+@@ -295,7 +544,7 @@
          if (f->skipNextLF) {
              f->skipNextLF = 0;
              if (i == '\n')
@@ -313,7 +365,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
          }
  
          switch (norm) {
-@@ -311,8 +508,10 @@
+@@ -311,8 +560,10 @@
                      while (tmpLen < buf_size && (i = get_uni_c(f)) != EOF && i != '\n' && i != '\r')
                          utf32Buf[tmpLen++] = i;
  
@@ -325,7 +377,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
  
                  /* We didn't get the whole line because our buffer was too small.  */
                  if (i != EOF && i != '\n' && i != '\r')
-@@ -327,8 +526,10 @@
+@@ -327,8 +578,10 @@
                      while (last < buf_size && (i = get_uni_c(f)) != EOF && i != '\n' && i != '\r')
                          buffer[last++] = i;
  
@@ -337,7 +389,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
  
                  /* We didn't get the whole line because our buffer was too small.  */
                  if (i != EOF && i != '\n' && i != '\r')
-@@ -350,6 +551,8 @@
+@@ -350,6 +603,8 @@
      while (last > first && IS_SPC_OR_EOL(buffer[last - 1]))
          --last;
  
@@ -346,7 +398,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
      return true;
  }
  
-@@ -384,25 +587,25 @@
+@@ -384,25 +639,25 @@
  
      switch (f->encodingMode) {
          case UTF8:
@@ -376,7 +428,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
                      if (c < 0x80 || c >= 0xC0)
                          goto bad_utf8;
                      rval <<= 6;
-@@ -412,7 +615,7 @@
+@@ -412,7 +667,7 @@
  
                  bad_utf8:
                      if (c != EOF)
@@ -385,7 +437,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
                  case 5:
                  case 4:
                      bad_utf8_warning();
-@@ -429,14 +632,14 @@
+@@ -429,14 +684,14 @@
              break;
  
          case UTF16BE:
@@ -404,7 +456,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
                      if (lo >= 0xdc00 && lo <= 0xdfff)
                          rval = 0x10000 + (rval - 0xd800) * 0x400 + (lo - 0xdc00);
                      else {
-@@ -449,12 +652,12 @@
+@@ -449,12 +704,12 @@
              break;
  
          case UTF16LE:
@@ -421,7 +473,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
                      if (lo >= 0xdc00 && lo <= 0xdfff)
                          rval = 0x10000 + (rval - 0xd800) * 0x400 + (lo - 0xdc00);
                      else {
-@@ -467,7 +670,7 @@
+@@ -467,7 +722,7 @@
              break;
  
          case RAW:
@@ -953,7 +1005,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
                                      while (t++ < for_end);
 diff -ru a/engine/xetex-xetexd.h b/engine/xetex-xetexd.h
 --- a/engine/xetex-xetexd.h	2026-11-04 13:54:50.142467294 +0900
-+++ b/engine/xetex-xetexd.h	2026-11-04 14:10:48.692918698 +0900
++++ b/engine/xetex-xetexd.h	2026-11-04 15:30:23.195148647 +0900
 @@ -269,6 +269,27 @@
  #define NATIVE_NODE_glyph_count(p) mem[(p) + 4].b16.s0
  #define NATIVE_NODE_glyph_info_ptr(p) mem[(p) + 5].ptr
@@ -999,7 +1051,7 @@ diff -ru a/engine/xetex-xetexd.h b/engine/xetex-xetexd.h
  } input_state_t;
  
  /* Functions originating in texmfmp.c */
-@@ -497,6 +528,31 @@
+@@ -497,6 +528,33 @@
  extern int32_t input_ptr;
  extern int32_t max_in_stack;
  extern input_state_t cur_input;
@@ -1019,6 +1071,8 @@ diff -ru a/engine/xetex-xetexd.h b/engine/xetex-xetexd.h
 +extern input_clock_call *input_clock_calls;
 +extern int32_t input_clock_call_count;
 +uint32_t input_clock_intern(uint32_t parent, uint32_t tag);
++int32_t input_clock_cs_lookup(const int32_t *name, int32_t len);
++uint32_t input_clock_cs_place(int32_t p, int32_t *kind);
 +extern input_clock_entry *input_clock_log;
 +extern int32_t input_clock_log_len, input_clock_log_cap;
 +extern char **input_clock_files;
@@ -1031,7 +1085,7 @@ diff -ru a/engine/xetex-xetexd.h b/engine/xetex-xetexd.h
  extern int32_t in_open;
  extern int32_t open_parens;
  extern UFILE **input_file;
-@@ -612,7 +668,7 @@
+@@ -612,7 +670,7 @@
  extern scaled_t active_width[7];
  extern int32_t hc[4099];
  extern internal_font_number hf;
