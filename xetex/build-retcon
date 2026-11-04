@@ -273,7 +273,8 @@ for p in $patch; do patch -s -d "$e/engine" -p2 < "$p"; done
 defines=; for d in ${ENGINE_DEFINES:-}; do defines="$defines -D $d"; done
 # the queries of the input clock, called only by a driver
 also=; case "$patch" in *xetex-input-clock.patch*)
-  also="-also-entry input_clock_cs_lookup -also-entry input_clock_cs_place";; esac
+  also=; for f in cs_lookup cs_place cs_next cs_name catcode; do
+    also="$also -also-entry input_clock_$f"; done;; esac
 ( cd "$e" && "$boundary" $system -D '_gr2_tag_fn(a)=' $defines \
     -I include -I layout -I dpx -I "$texpresso/src/include" $includes \
     -report "$k/report.txt" -header "$k/prims.h" -defaults "$k/prims.c" \
@@ -363,6 +364,17 @@ extern const int32_t input_clock_call_count;
    its kind (0 undefined, 1 a macro, 2 something else) */
 int32_t input_clock_cs_lookup(const int32_t *name, int32_t len);
 uint32_t input_clock_cs_place(int32_t p, int32_t *kind);
+/* the control sequences with a name of several characters, after p (0:
+   the first; 0 after the last), their names, the catcodes */
+int32_t input_clock_cs_next(int32_t p);
+int32_t input_clock_cs_name(int32_t p, int32_t *name, int32_t max);
+int32_t input_clock_catcode(int32_t c);
+/* The history of the meanings and catcodes: each change at its clock,
+   with the value it replaces (p >= 0: a control sequence, its kind and
+   place; p = -1 - c: the catcode of c) */
+typedef struct { uint32_t clock; int32_t p, old; uint32_t old_place; } input_clock_change;
+extern input_clock_change *const input_clock_changes;
+extern const int32_t input_clock_change_count;
 #endif
 EOF2
   echo "-lm -lz $(pkg-config --libs $pkgs)" > "$lib/libs"
