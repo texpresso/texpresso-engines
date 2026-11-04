@@ -1,0 +1,37 @@
+#!/bin/sh
+# Build TeXpresso's XeTeX engine for wasm32 with Emscripten, run by node:
+# its objects are kept for tools/check-texpresso-kernel (WASM=OUT_DIR).
+#
+#   tools/wasm/build-texpresso TEXPRESSO_DIR OUT_DIR
+#
+# OUT_DIR holds the libraries built by tools/wasm/build-libs; it gets
+# obj/ (the objects, by directory of the engine), texpresso-xetex.js and
+# .wasm, and texpresso-xetex, a script running it with node: the files are
+# those of the host (NODERAWFS), the environment that of node, and the
+# ls-R files of TeX Live given by kpsewhich (KPSE_LSR, see shim.c).
+
+set -e
+if [ $# -ne 2 ]; then sed -n '2,11s/^# \{0,1\}//p' "$0"; exit 2; fi
+wasm=$(cd "$(dirname "$0")" && pwd)
+src=$(cd "$1" && pwd)/src
+out=$(cd "$2" && pwd)
+jobs=${JOBS:-$(nproc)}
+. "$wasm/flags.sh"
+
+mkdir -p "$out/obj"
+for d in dpx layout engine main common; do mkdir -p "$out/obj/$d"; done
+( cd "$src/engine"
+  ls engine/*.c engine/*.cpp layout/*.cpp dpx/*.c main/*.c ../common/*.c | grep -v _Mac
+) | sed 's|^\.\./common/|common/|' |
+  xargs -P "$jobs" -I {} sh -c '
+    f={}; d=$(dirname $f); o="$1/obj/$d/$(basename ${f%.*}).o"
+    case $d in common) s="$2/common/$(basename $f)" ;; *) s="$2/engine/$f" ;; esac
+    case $f in
+      *.cpp) em++ -std=c++17 $3 -c "$s" -o "$o" ;;
+      *) emcc $3 -c "$s" -o "$o" ;;
+    esac' - "$out" "$src" "$WASM_CFLAGS -I$src/engine/include -I$src/engine/layout -I$src/engine/dpx -I$src/include"
+emcc $WASM_CFLAGS -c "$wasm/shim.c" -o "$out/obj/common/shim.o"
+
+em++ -o "$out/texpresso-xetex.js" "$out"/obj/*/*.o $WASM_LIBS $WASM_LDFLAGS
+wasm_wrapper "$out/texpresso-xetex"
+echo "built $out/texpresso-xetex"

@@ -23,8 +23,12 @@
 # --output-format=dvi -progname=lualatex DOC.tex, with the variables of
 # walk.c (KERNEL_STEPS, KERNEL_WALKS...). TRAIL_CFLAGS are given to the
 # compiles of the kernel and the runtime, as -DKERNEL_TRAIL_GEN_BITS=16.
+# With WASM=DIR, for wasm32 with Emscripten (commode -target
+# wasm32-emscripten), against the headers and the outside libraries of
+# tools/luatex/build-wasm-libs in DIR; OUT_DIR/luatex runs it with node.
+# Its automatic variables are zeroed (KERNEL_INIT= to keep them as they are).
 set -e
-if [ $# -ne 2 ]; then sed -n '2,26s/^# \{0,1\}//p' "$0"; exit 2; fi
+if [ $# -ne 2 ]; then sed -n '2,30s/^# \{0,1\}//p' "$0"; exit 2; fi
 T=$(cd "$(dirname "$0")" && pwd); C=$(cd "$T/../.." && pwd)
 L=$(cd "$1" && pwd); B=$L/build
 mkdir -p "$2"; K=$(cd "$2" && pwd)
@@ -35,8 +39,23 @@ cp "$L/source/texk/web2c/luatexdir/tex/maincontrol.c" "$L/source/texk/web2c/luat
 (cd "$K/patched" && patch -s -p1 < "$T/lua53.patch" && patch -s -p1 < "$T/luatexdir.patch")
 (cd "$C" && dune build bin/boundary_main.exe)
 WALK=1 PATCHED=$K/patched python3 "$T/boundary-args.py" "$B" > "$K/args.txt"
+cc=gcc system="-cc-system-dirs gcc" kcflags=
+if [ -n "${WASM:-}" ]; then
+  WASM=$(cd "$WASM" && pwd)
+  cc=emcc system="-target wasm32-emscripten -cc-system-dirs emcc"
+  # the automatic variables zeroed: on wasm32, the structures and unions
+  # passed by value are in memory, on the stack, and the kernel copies
+  # their bytes left uninitialized (sa_tree_item, whose half is set) into
+  # its memory, which the hash sees: what the outside left there
+  # differs in the replays (natively, in registers, it happened not to)
+  kcflags=${KERNEL_INIT--ftrivial-auto-var-init=zero}
+  # the include directories of the build: its headers for wasm32
+  awk -v b="$B/" -v w="$WASM/build/" '(p == "-I" || p == "-iquote" || p == "-isystem") && index($0, b) == 1 \
+    { $0 = w substr($0, length(b) + 1) } { print; p = $0 }' "$K/args.txt" > "$K/args.wasm"
+  mv "$K/args.wasm" "$K/args.txt"
+fi
 cd "$B/texk/web2c"
-"$C/_build/default/bin/boundary_main.exe" -cc-system-dirs gcc -report "$K/report.txt" \
+"$C/_build/default/bin/boundary_main.exe" $system -report "$K/report.txt" \
   -header "$K/prims.h" -defaults "$K/prims.c" -interface "$K/kernel.h" -out-dir "$K/src" \
   -trail "$K/entries.c" -io -resume main_control:big_switch -annotations "$T/luatex.trail" \
   $(cat "$K/args.txt") > "$K/boundary.out" 2> "$K/warnings.txt"
@@ -44,12 +63,12 @@ echo "boundary: $(ls "$K/src" | wc -l) units"
 for f in "$K"/src/*.c; do
   # without __GNUC__, glibc maps readdir to readdir64 by a macro: struct
   # dirent64 has the layout of struct dirent, but gcc 14 rejects the types
-  gcc -std=gnu11 -O2 -w -Wno-error=incompatible-pointer-types -fno-stack-protector $TRAIL_CFLAGS -I "$C/runtime" \
+  $cc -std=gnu11 -O2 -w -Wno-error=incompatible-pointer-types -fno-stack-protector $kcflags $TRAIL_CFLAGS -I "$C/runtime" \
     -c "$f" -o "$K/obj/$(basename "$f" .c).o" 2>> "$K/compile.txt" &
   while [ "$(jobs -r | wc -l)" -ge 16 ]; do sleep 0.1; done
 done; wait
 echo "compiled: $(ls "$K/obj" | wc -l) objects, $(grep -c 'error' "$K/compile.txt" || true) errors"
 # the kernel's exit ends the step of the walk
-gcc -std=gnu11 -O2 -w -Dexit=kernel_trail_exit -I "$K" -c "$K/prims.c" -o "$K/prims.o"
-gcc -std=gnu11 -O2 -w -I "$K" -I "$C/runtime" -c "$K/entries.c" -o "$K/entries.o"
+$cc -std=gnu11 -O2 -w -Dexit=kernel_trail_exit -I "$K" -c "$K/prims.c" -o "$K/prims.o"
+$cc -std=gnu11 -O2 -w -I "$K" -I "$C/runtime" -c "$K/entries.c" -o "$K/entries.o"
 exec "$T/relink" "$L" "$K"

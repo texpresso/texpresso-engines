@@ -18,8 +18,10 @@
 #include <sys/time.h>
 #include <time.h>
 #include <signal.h>
+#ifdef __linux__
 #include <malloc.h>
 #include <ucontext.h>
+#endif
 #include "kernel_trail.h"
 #include "kernel_io.h"
 
@@ -151,6 +153,7 @@ static int finish(void)
 static void stats(void)
 {
   kernel_trail_stats(stderr);
+#ifdef __linux__
   struct mallinfo2 m = mallinfo2();
   fprintf(stderr, "libc heap: %.1f MB in use, %.1f MB mapped\n",
           m.uordblks / 1048576.0, m.hblkhd / 1048576.0);
@@ -159,10 +162,12 @@ static void stats(void)
   while (f && fgets(line, sizeof line, f))
     if (!strncmp(line, "VmRSS", 5) || !strncmp(line, "VmHWM", 5)) fputs(line, stderr);
   if (f) fclose(f);
+#endif
 }
 
 /* KERNEL_PROFILE=FILE: the program counter every millisecond of CPU time,
-   written to FILE at exit with the address of main */
+   written to FILE at exit with the address of main (Linux, x86-64) */
+#if defined(__linux__) && defined(__x86_64__)
 static unsigned long *samples;
 static size_t sample_count, sample_cap = 1 << 22;
 
@@ -193,6 +198,9 @@ static void start_profile(void)
   setitimer(ITIMER_PROF, &t, NULL);
   atexit(write_profile);
 }
+#else
+static void start_profile(void) {}
+#endif
 
 int main(int argc, char **argv)
 {

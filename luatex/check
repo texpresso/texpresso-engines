@@ -2,13 +2,15 @@
 # Check a backtrackable LuaTeX made by build-kernel, with the system TeX
 # Live: random walks on the documents of tools/luatex/docs, whose last run
 # is compared with a run of the same build without checkpoint, then the
-# times of big100, without checkpoint and with one every 10 steps.
+# times of big100, without checkpoint and with one every 10 steps. With
+# WASM=1, for a build for wasm32 (build-kernel with WASM=DIR): the format
+# is made by the kernel, without checkpoints (the 64-bit one cannot be
+# loaded).
 #
 #   tools/luatex/check LUATEX_DIR BUILD_DIR WORK_DIR [stress]
 #
 # LUATEX_DIR is the source tree given to build-kernel: its LuaTeX makes
-# the format, in WORK_DIR/fmt, once (the kernel cannot write it: its I/O
-# does not handle the compressed format). With "stress", also walks that
+# the format, in WORK_DIR/fmt, once. With "stress", also walks that
 # thin the checkpoints, renumber the generations and pack the checkpoints
 # (big100 with one at each step: about 15 minutes more).
 # The documents:
@@ -20,7 +22,7 @@
 #   growing table: 402 pages.
 # Prints a line for each walk; exits 1 if one differs.
 set -e
-if [ $# -lt 3 ]; then sed -n '2,21s/^# \{0,1\}//p' "$0"; exit 2; fi
+if [ $# -lt 3 ]; then sed -n '2,23s/^# \{0,1\}//p' "$0"; exit 2; fi
 T=$(cd "$(dirname "$0")" && pwd)
 L=$(cd "$1" && pwd); K=$(cd "$2" && pwd); mkdir -p "$3"; W=$(cd "$3" && pwd); stress=$4
 E=$K/luatex
@@ -30,7 +32,9 @@ export SOURCE_DATE_EPOCH=1700000000 FORCE_SOURCE_DATE=1
 F=$W/fmt/lualatex.fmt
 if [ ! -f "$F" ]; then
   mkdir -p "$W/fmt"
-  (cd "$W/fmt" && "$L/build/texk/web2c/luatex" -ini -jobname=lualatex -progname=lualatex \
+  ini=$L/build/texk/web2c/luatex
+  [ "${WASM:-}" != 1 ] || ini="env KERNEL_START=1000000000 KERNEL_WALKS=0 KERNEL_HASH=0 $E"
+  (cd "$W/fmt" && $ini -ini -jobname=lualatex -progname=lualatex \
      -interaction=nonstopmode lualatex.ini > stdout.txt 2>&1) || true
   [ -s "$F" ] || { rm -f "$F"; echo "no format, see $W/fmt/stdout.txt"; exit 1; }
 fi

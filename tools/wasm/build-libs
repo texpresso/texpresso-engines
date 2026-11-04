@@ -1,0 +1,39 @@
+#!/bin/sh
+# Build the libraries of TeXpresso's XeTeX for wasm32, with Emscripten:
+# graphite2 and HarfBuzz from the sources in LuaTeX's tree (no port of
+# graphite2, and HarfBuzz's port is built without it), FreeType, ICU,
+# libpng and zlib from Emscripten's ports.
+#
+#   tools/wasm/build-libs LUATEX_DIR OUT_DIR
+#
+# OUT_DIR gets include/ and lib/ (libgraphite2.a, libharfbuzz.a).
+
+set -e
+if [ $# -ne 2 ]; then sed -n '2,9s/^# \{0,1\}//p' "$0"; exit 2; fi
+libs=$(cd "$1" && pwd)/source/libs
+mkdir -p "$2"; out=$(cd "$2" && pwd)
+mkdir -p "$out/include/harfbuzz" "$out/lib" "$out/obj/graphite2" "$out/obj/harfbuzz"
+jobs=${JOBS:-$(nproc)}
+
+embuilder build freetype icu libpng zlib > /dev/null
+
+gr=$libs/graphite2/graphite2-src
+cp -r "$gr/include/graphite2" "$out/include/"
+ls "$gr"/src/*.cpp | grep -v 'call_machine\|json' |
+  xargs -P "$jobs" -I {} sh -c 'em++ -O2 -std=gnu++17 -DGRAPHITE2_STATIC -DGRAPHITE2_NTRACING \
+    -I "$1/include" -I "$1/src" -c {} -o "$2/$(basename {} .cpp).o"' - "$gr" "$out/obj/graphite2"
+rm -f "$out/lib/libgraphite2.a"; emar qcs "$out/lib/libgraphite2.a" "$out"/obj/graphite2/*.o
+
+hb=$libs/harfbuzz/harfbuzz-src
+v=$(sed -n "s/^ *version: '\([0-9.]*\)'.*/\1/p" "$hb/meson.build" | head -1)
+sed -e "s/@HB_VERSION_MAJOR@/${v%%.*}/" -e "s/@HB_VERSION_MINOR@/$(echo $v | cut -d. -f2)/" \
+    -e "s/@HB_VERSION_MICRO@/${v##*.}/" -e "s/@HB_VERSION@/$v/" \
+  "$hb/src/hb-version.h.in" > "$out/include/harfbuzz/hb-version.h"
+for h in "$hb"/src/hb.h "$hb"/src/hb-*.h; do
+  case $h in */hb-version.h) ;; *) cp "$h" "$out/include/harfbuzz/" ;; esac
+done
+em++ -O2 -std=gnu++17 -fno-exceptions -fno-rtti -DHAVE_FREETYPE -DHAVE_GRAPHITE2 -DGRAPHITE2_STATIC \
+  -DHB_NO_MT -sUSE_FREETYPE=1 -I "$out/include/harfbuzz" -I "$out/include" \
+  -c "$hb/src/harfbuzz.cc" -o "$out/obj/harfbuzz/harfbuzz.o"
+rm -f "$out/lib/libharfbuzz.a"; emar qcs "$out/lib/libharfbuzz.a" "$out/obj/harfbuzz/harfbuzz.o"
+echo "built $out/lib: $(ls "$out/lib" | tr '\n' ' ')"

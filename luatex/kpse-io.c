@@ -68,19 +68,41 @@ FILE *kpse_io_xfopen(const char *name, const char *mode)
   return f;
 }
 
+/* A temporary descriptor (a copy of a file, or the compressed output) */
+static int scratch_fd(void)
+{
+#ifdef __linux__
+  return memfd_create("gz", 0);
+#else
+  FILE *t = tmpfile();
+  int m = t ? dup(fileno(t)) : -1;
+  if (t) fclose(t);
+  return m;
+#endif
+}
+
+/* The streams writing to virtual handles: zlib writes to a temporary
+   descriptor, copied to the handle when the stream is closed */
+static struct { gzFile gz; FILE *to; int fd; } outs[4];
+
 /* zlib reads the descriptor of a virtual handle through a copy of its
-   file, from its position; writing is not supported */
+   file, from its position */
 void *kpse_io_gzdopen(int fd, const char *mode)
 {
   const unsigned char *data;
   size_t size, pos;
   if (!kernel_io_fd_data(fd, &data, &size, &pos)) return gzdopen(fd, mode);
+  int m = scratch_fd();
+  if (m < 0) fatal("a temporary file", "gzdopen");
   if (mode[0] != 'r') {
-    fprintf(stderr, "gzdopen: writing a file of the restorable I/O is not supported\n");
-    return NULL;
+    for (int i = 0; i < 4; i++)
+      if (!outs[i].gz) {
+        outs[i].fd = dup(m);
+        outs[i].to = kernel_io_fd_handle(fd);
+        return outs[i].gz = gzdopen(m, mode);
+      }
+    fatal("a free stream", "gzdopen");
   }
-  int m = memfd_create("gz", 0);
-  if (m < 0) fatal("memfd_create", "gzdopen");
   for (size_t at = pos; at < size; ) {
     ssize_t w = write(m, data + at, size - at);
     if (w <= 0) fatal("write", "gzdopen");
@@ -88,6 +110,23 @@ void *kpse_io_gzdopen(int fd, const char *mode)
   }
   lseek(m, 0, SEEK_SET);
   return gzdopen(m, mode);
+}
+
+int kpse_io_gzclose(gzFile gz)
+{
+  for (int i = 0; i < 4; i++)
+    if (outs[i].gz == gz && gz) {
+      int r = gzclose(gz);
+      char buf[65536];
+      ssize_t n;
+      lseek(outs[i].fd, 0, SEEK_SET);
+      while ((n = read(outs[i].fd, buf, sizeof buf)) > 0)
+        if (kernel_io_fwrite(buf, 1, (size_t)n, outs[i].to) != (size_t)n) r = Z_ERRNO;
+      close(outs[i].fd);
+      outs[i].gz = NULL;
+      return r;
+    }
+  return gzclose(gz);
 }
 
 /* zlib writes the output of a stream into the buffer of the kernel at

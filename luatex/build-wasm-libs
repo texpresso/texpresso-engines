@@ -1,0 +1,54 @@
+#!/bin/sh
+# Build the outside of LuaTeX for wasm32 with Emscripten: kpathsea, pplib,
+# zziplib, zlib, libpng and web2c's lib, from
+# the members of the archives of the native build.
+#
+#   tools/luatex/build-wasm-libs LUATEX_DIR OUT_DIR
+#
+# OUT_DIR gets build/, the headers of the native build (LUATEX_DIR/build)
+# for a target of 32-bit longs and pointers (their SIZEOF_ macros), for the
+# compiles of the kernel too, and lib/, the archives.
+
+set -e
+if [ $# -ne 2 ]; then sed -n '2,10s/^# \{0,1\}//p' "$0"; exit 2; fi
+L=$(cd "$1" && pwd); B=$L/build; S=$L/source
+mkdir -p "$2"; O=$(cd "$2" && pwd)
+jobs=${JOBS:-$(nproc)}
+
+# the headers of the build
+rm -rf "$O/build"; mkdir -p "$O/build" "$O/lib" "$O/obj"
+(cd "$B" && find . -name '*.h' | cpio -pdmL --quiet "$O/build")
+find "$O/build" -name '*.h' -exec sed -i -E \
+  -e 's/define (ZZIP_)?SIZEOF_LONG 8$/define \1SIZEOF_LONG 4/' \
+  -e 's/define SIZEOF_VOID_P 8$/define SIZEOF_VOID_P 4/' {} +
+
+# lib NAME SOURCE_DIR PREFIX FLAGS: the members of the native archive
+# lib/NAME.a (PREFIX stripped), from SOURCE_DIR
+lib() {
+  name=$1 dir=$2 prefix=$3; shift 3
+  a=$(find "$B" -name "$name.a" -path '*' | head -1)
+  mkdir -p "$O/obj/$name"
+  for m in $(ar t "$a"); do
+    c=$(echo "$m" | sed "s/^$prefix//; s/\.o$/.c/")
+    f=$(find "$dir" -name "$c" | head -1)
+    [ -n "$f" ] || { echo "no source for $m"; exit 1; }
+    echo "$f"
+  done | xargs -P "$jobs" -I {} sh -c 'emcc -O2 -w -DHAVE_CONFIG_H "$@" -c {} -o "$0/$(basename {} .c).o"' \
+    "$O/obj/$name" "$@"
+  rm -f "$O/lib/$name.a"; emar qcs "$O/lib/$name.a" "$O/obj/$name"/*.o
+}
+
+# zlib and libpng from the tree, not Emscripten's ports: the kernel is
+# compiled with the headers of these versions
+lib libz "$S/libs/zlib/zlib-src" "" -I "$O/build/libs/zlib/include"
+ports="-I $O/build/libs/zlib/include"
+lib libpng "$S/libs/libpng/libpng-src" "" $ports -I "$O/build/libs/libpng/include" -I "$O/build/libs/libpng"
+lib libkpathsea "$S/texk/kpathsea" libkpathsea_la- -DMAKE_KPSE_DLL \
+  -I "$O/build/texk/kpathsea" -I "$S/texk/kpathsea" -I "$O/build/texk" -I "$S/texk"
+lib libpplib "$S/libs/pplib/pplib-src/src" "" $ports -I "$O/build/libs/pplib" \
+  -I "$S/libs/pplib/pplib-src/src" -I "$S/libs/pplib/pplib-src/src/util"
+lib libzzip "$S/libs/zziplib/zziplib-src/zzip" "" $ports -I "$O/build/libs/zziplib/include" \
+  -I "$O/build/libs/zziplib" -I "$S/libs/zziplib/zziplib-src"
+lib lib "$S/texk/web2c/lib" "" -I "$O/build/texk/web2c" -I "$S/texk/web2c" \
+  -I "$O/build/texk/web2c/w2c" -I "$O/build/texk" -I "$S/texk"
+echo "built $O/lib: $(ls "$O/lib" | tr '\n' ' ')"

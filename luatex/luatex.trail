@@ -20,6 +20,7 @@ alias kpathsea_find_file kpse_io_kpathsea_find_file
 alias kpse_readable_file kpse_io_readable_file
 alias xfopen kpse_io_xfopen
 alias gzdopen kpse_io_gzdopen
+alias gzclose kpse_io_gzclose
 
 # the output buffers of the zlib streams
 # (temporary, until zlib is in the kernel)
@@ -29,10 +30,10 @@ alias deflate kpse_io_deflate
 # the buffers the outside reads into
 writes gzread buf len
 writes gzgets buf len
-writes read __buf __nbytes
-writes recv __buf __n
-writes readlink __buf __len
-writes getcwd __buf __size
+writes read @2 @3
+writes recv @2 @3
+writes readlink @2 @3
+writes getcwd @1 @2
 writes sha256_digest digest 32
 writes sha384_digest digest 48
 writes sha512_digest digest 64
