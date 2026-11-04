@@ -1,6 +1,35 @@
+diff -ru a/engine/xetex-ini.c b/engine/xetex-ini.c
+--- a/engine/xetex-ini.c	2026-11-04 13:54:50.141262260 +0900
++++ b/engine/xetex-ini.c	2026-11-04 14:10:48.693423013 +0900
+@@ -254,7 +254,8 @@
+ scaled_t active_width[7];
+ int32_t hc[4099];
+ internal_font_number hf;
+-int32_t hu[4097];
++/* allocated (in tt_run_engine): its elements are tagged */
++int32_t *hu;
+ unsigned char cur_lang;
+ int32_t max_hyph_char;
+ unsigned char hyf[4097];
+@@ -3513,6 +3514,7 @@
+     free(hyph_word);
+     free(hyph_list);
+     free(hyph_link);
++    free(hu);
+ 
+     // initialize_more_variables @ 3277
+     free(native_text);
+@@ -3621,6 +3623,7 @@
+     hyph_word = xmalloc_array(str_number, hyph_size);
+     hyph_list = xmalloc_array(int32_t, hyph_size);
+     hyph_link = xmalloc_array(hyph_pointer, hyph_size);
++    hu = xmalloc_array(int32_t, 4096);
+ 
+     /* First bit of initex handling: more allocations. */
+ 
 diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
---- a/engine/xetex-io.c	2026-11-03 20:49:13.195892407 +0900
-+++ b/engine/xetex-io.c	2026-11-04 01:46:28.679843145 +0900
+--- a/engine/xetex-io.c	2026-11-04 13:54:50.141373952 +0900
++++ b/engine/xetex-io.c	2026-11-04 13:54:50.150681156 +0900
 @@ -124,6 +124,196 @@
  }
  
@@ -402,8 +431,8 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
  
          default:
 diff -ru a/engine/xetex-io.h b/engine/xetex-io.h
---- a/engine/xetex-io.h	2026-11-03 20:49:13.195935606 +0900
-+++ b/engine/xetex-io.h	2026-11-03 22:52:45.813554898 +0900
+--- a/engine/xetex-io.h	2026-11-04 13:54:50.141510607 +0900
++++ b/engine/xetex-io.h	2026-11-04 13:54:50.151867709 +0900
 @@ -15,6 +15,9 @@
      short skipNextLF;
      short encodingMode;
@@ -423,8 +452,8 @@ diff -ru a/engine/xetex-io.h b/engine/xetex-io.h
  void make_utf16_name(void);
  
 diff -ru a/engine/xetex-linebreak.c b/engine/xetex-linebreak.c
---- a/engine/xetex-linebreak.c	2026-11-03 20:49:13.196045731 +0900
-+++ b/engine/xetex-linebreak.c	2026-11-04 01:46:28.697814459 +0900
+--- a/engine/xetex-linebreak.c	2026-11-04 13:54:50.141584165 +0900
++++ b/engine/xetex-linebreak.c	2026-11-04 13:54:50.152198116 +0900
 @@ -492,7 +492,7 @@
                                          NODE_subtype(q) = NODE_subtype(ha);
  
@@ -462,9 +491,9 @@ diff -ru a/engine/xetex-linebreak.c b/engine/xetex-linebreak.c
          }
          set_native_metrics(q, (INTPAR(xetex_use_glyph_metrics) > 0));
 diff -ru a/engine/xetex-shipout.c b/engine/xetex-shipout.c
---- a/engine/xetex-shipout.c	2026-11-03 20:49:13.196643091 +0900
-+++ b/engine/xetex-shipout.c	2026-11-04 01:46:28.699176787 +0900
-@@ -76,6 +76,32 @@
+--- a/engine/xetex-shipout.c	2026-11-04 13:54:50.141936592 +0900
++++ b/engine/xetex-shipout.c	2026-11-04 13:57:12.495230775 +0900
+@@ -76,6 +76,56 @@
          dvi_swap();
  }
  
@@ -492,12 +521,56 @@ diff -ru a/engine/xetex-shipout.c b/engine/xetex-shipout.c
 +        dvi_two(j - i);
 +    }
 +}
++
++/* The tags of the characters of TFM fonts (char nodes, whose character
++   field is tagged): an operation 250 with a single run of length 0 opens
++   a run at its tag, for the characters set after it on the page (not in
++   virtual fonts), each one the tag after the previous; it is emitted when
++   a character's tag is not the next of the run */
++static bool tfm_tags_open;
++static uint32_t tfm_tags_next;
++
++static void
++dvi_char_tag(uint32_t t)
++{
++    if (tfm_tags_open && t == tfm_tags_next) {
++        tfm_tags_next++;
++        return;
++    }
++    dvi_out(250);
++    dvi_four(0);
++    dvi_two(1);
++    dvi_four(t);
++    dvi_two(0);
++    tfm_tags_open = true;
++    tfm_tags_next = t + 1;
++}
 +#endif
 +
  
  /*660: output the box `p` */
  void
-@@ -740,6 +766,9 @@
+@@ -89,6 +139,9 @@
+     const char *output_comment = "tectonic";
+ 
+     synctex_sheet(INTPAR(mag));
++#if INPUT_CLOCK_NODES
++    tfm_tags_open = false;
++#endif
+ 
+     if (job_name == 0)
+         open_log_file();
+@@ -635,6 +688,9 @@
+                 if (font_ec[f] >= c) {
+                     if (font_bc[f] <= c) {
+                         if (FONT_CHARACTER_INFO(f, c).s3 > 0) { /* if (char_exists(orig_char_info(f)(c))) */
++#if INPUT_CLOCK_NODES
++                            dvi_char_tag(kernel_tag_of(CHAR_NODE_character(p)));
++#endif
+                             if (c >= 128)
+                                 dvi_out(SET1);
+                             dvi_out(c);
+@@ -740,6 +796,9 @@
                      } else {
                          if (NODE_subtype(p) == NATIVE_WORD_NODE_AT) {
                              if (NATIVE_NODE_length(p) > 0 || NATIVE_NODE_glyph_info_ptr(p) != NULL) {
@@ -507,7 +580,7 @@ diff -ru a/engine/xetex-shipout.c b/engine/xetex-shipout.c
                                  dvi_out(SET_TEXT_AND_GLYPHS);
                                  len = NATIVE_NODE_length(p);
                                  dvi_two(len);
-@@ -754,6 +783,9 @@
+@@ -754,6 +813,9 @@
                              }
                          } else {
                              if (NATIVE_NODE_glyph_info_ptr(p) != NULL) {
@@ -518,8 +591,8 @@ diff -ru a/engine/xetex-shipout.c b/engine/xetex-shipout.c
                                  len = make_xdv_glyph_array_data(p);
  
 diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
---- a/engine/xetex-xetex0.c	2026-11-03 20:49:13.196887826 +0900
-+++ b/engine/xetex-xetex0.c	2026-11-04 01:46:28.695937446 +0900
+--- a/engine/xetex-xetex0.c	2026-11-04 13:54:50.142231531 +0900
++++ b/engine/xetex-xetex0.c	2026-11-04 13:54:50.153829605 +0900
 @@ -3972,6 +3972,7 @@
          while ((last > first) && (buffer[last - 1] == ' ' ))
              last--;
@@ -879,8 +952,8 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
                                      }
                                      while (t++ < for_end);
 diff -ru a/engine/xetex-xetexd.h b/engine/xetex-xetexd.h
---- a/engine/xetex-xetexd.h	2026-11-03 20:49:13.197157517 +0900
-+++ b/engine/xetex-xetexd.h	2026-11-04 01:46:28.679778377 +0900
+--- a/engine/xetex-xetexd.h	2026-11-04 13:54:50.142467294 +0900
++++ b/engine/xetex-xetexd.h	2026-11-04 14:10:48.692918698 +0900
 @@ -269,6 +269,27 @@
  #define NATIVE_NODE_glyph_count(p) mem[(p) + 4].b16.s0
  #define NATIVE_NODE_glyph_info_ptr(p) mem[(p) + 5].ptr
@@ -958,3 +1031,12 @@ diff -ru a/engine/xetex-xetexd.h b/engine/xetex-xetexd.h
  extern int32_t in_open;
  extern int32_t open_parens;
  extern UFILE **input_file;
+@@ -612,7 +668,7 @@
+ extern scaled_t active_width[7];
+ extern int32_t hc[4099];
+ extern internal_font_number hf;
+-extern int32_t hu[4097];
++extern int32_t *hu;
+ extern unsigned char cur_lang;
+ extern int32_t max_hyph_char;
+ extern unsigned char hyf[4097];

@@ -10,6 +10,10 @@ tagged cur_tok cur_cs cur_chr cur_cmd
 
 # The tokens of token lists: info(p)
 field mem b32.s0
+# The characters of char nodes (TFM fonts), and of ligatures; of the word
+# being hyphenated, rebuilt from them (an array allocated by the patch)
+field mem b16.s0
+field hu
 
 # The definitions: the place of the name defined, for the equivalent of
 # each control sequence (equiv); saved and restored at the groups through
