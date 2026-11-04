@@ -49,6 +49,10 @@
 # the input of each token; with TAG_CHECK=1, hashes of the values, checked
 # at each read (the counts are printed at the end of the runs).
 #
+# With LIB=DIR (and TRAIL=1 TAGS=1), the kernel is written as a library
+# for the in-process engine of TeXpresso instead (see below), and nothing
+# is checked: tools/check-texpresso-kernel TEXPRESSO_DIR WORK_DIR x.
+#
 #   tools/check-texpresso-kernel TEXPRESSO_DIR WORK_DIR DOC...
 #
 # TEXPRESSO_DIR must contain a built reference engine. The report, the
@@ -58,7 +62,7 @@
 set -e
 
 if [ $# -lt 3 ]; then
-  sed -n '2,52s/^# \{0,1\}//p' "$0"; exit 2
+  sed -n '2,60s/^# \{0,1\}//p' "$0"; exit 2
 fi
 
 tools=$(cd "$(dirname "$0")" && pwd)
@@ -314,6 +318,49 @@ $nm -u "$k"/obj/*.o | awk 'NF == 2 {print $2}' | sort -u > "$k/undefined.txt"
 $nm -g --defined-only "$k"/obj/*.o | awk 'NF == 3 {print $3}' | sort -u > "$k/defined.txt"
 others=$(comm -23 "$k/undefined.txt" "$k/defined.txt" | grep -v '^prim_\|^kernel_trail_\|^kernel_io_' || true)
 echo "Other undefined symbols of the kernel:" $others
+
+# LIB=DIR: the kernel as a library for TeXpresso's in-process engine
+# (src/frontend/engine_kernel.c), instead of the driver and the check:
+# DIR/texpresso-kernel.o, one relocatable object of the kernel, its
+# runtime and the objects of the outside it calls (dvipdfmx, the layout
+# engine), whose symbols are local but for the interface (the kernel,
+# the runtime, the input clock); its headers in DIR/include, and the
+# libraries it needs in DIR/libs. The driver provides the bridge
+# (ttstub_*, ttbc_*, _tt_abort) and links libcommon.a.
+if [ -n "${LIB:-}" ]; then
+  [ "${TRAIL:-0}" = 1 ] && [ "${TAGS:-0}" = 1 ] || { echo "LIB needs TRAIL=1 TAGS=1"; exit 2; }
+  mkdir -p "$LIB/include"; lib=$(cd "$LIB" && pwd)
+  ld -r -o "$lib/kernel-all.o" "$k"/obj/*.o "$k/prims.o" $runtime \
+    "$ref"/dpx/*.o "$ref"/layout/*.o \
+    "$ref/engine/teckit-Engine.o" "$ref/engine/xetex-XeTeXOTMath.o"
+  nm -g --defined-only "$lib/kernel-all.o" | awk 'NF == 3 {print $3}' |
+    grep -E '^(tt_run_engine|kernel_.*|input_clock(_.*)?|cur_tag|hi_mem_min|in_initex_mode|mem|pool_ptr|str_ptr|str_start|synctex_enabled|synctex_texpresso_extension|print_char|xetex_tokens)$' \
+    > "$lib/exports.txt"
+  objcopy --keep-global-symbols="$lib/exports.txt" "$lib/kernel-all.o" "$lib/texpresso-kernel.o"
+  rm "$lib/kernel-all.o"
+  cp "$k/kernel.h" "$k/main/tectonic_bridge_core.h" "$tools/../runtime/kernel_trail.h" \
+    "$tools/../runtime/kernel_io.h" "$lib/include/"
+  cat > "$lib/include/kernel_clock.h" <<'EOF2'
+/* The input clock of the kernel (tools/xetex-input-clock.patch), read by
+   the outside between the kernel calls */
+#ifndef KERNEL_CLOCK_H
+#define KERNEL_CLOCK_H
+#include <stdint.h>
+typedef struct { uint32_t clock; int32_t file; uint64_t offset; uint32_t parent; } input_clock_entry;
+typedef struct { uint32_t parent, tag; } input_clock_call;
+extern const uint32_t input_clock, cur_tag;
+extern input_clock_entry *const input_clock_log;
+extern const int32_t input_clock_log_len;
+extern char **const input_clock_files;
+extern const int32_t input_clock_file_count;
+extern input_clock_call *const input_clock_calls;
+extern const int32_t input_clock_call_count;
+#endif
+EOF2
+  echo "-lm -lz $(pkg-config --libs $pkgs)" > "$lib/libs"
+  echo "Kernel library: $lib/texpresso-kernel.o ($(wc -l < "$lib/exports.txt") symbols exported)"
+  exit 0
+fi
 
 if [ -n "${WASM:-}" ]; then
   # the runtime defines malloc
