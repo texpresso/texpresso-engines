@@ -375,6 +375,17 @@ int32_t input_clock_catcode(int32_t c);
 typedef struct { uint32_t clock; int32_t p, old; uint32_t old_place; } input_clock_change;
 extern input_clock_change *const input_clock_changes;
 extern const int32_t input_clock_change_count;
+/* The errors, by index: the message (text_len bytes of UTF-8 at text in
+   input_clock_error_texts), the place being read in a file (raised), the
+   control sequence at fault (cs, 0 if a character token or none) and the
+   tag of the token (guilty), the context of the macro calls (ctx). The
+   control sequences below INPUT_CLOCK_SINGLE_BASE are active characters,
+   their names one character. */
+typedef struct { uint32_t raised, guilty, ctx; int32_t cs, text, text_len; } input_clock_error;
+extern input_clock_error *const input_clock_errors;
+extern const int32_t input_clock_error_count;
+extern char *const input_clock_error_texts;
+#define INPUT_CLOCK_SINGLE_BASE 1114113
 #endif
 EOF2
   echo "-lm -lz $(pkg-config --libs $pkgs)" > "$lib/libs"
