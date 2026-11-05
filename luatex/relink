@@ -1,14 +1,16 @@
 #!/bin/sh
 # Compile the runtime, the walk driver and the shims of a compartment made by
 # build-retcon, and link it: tools/luatex/relink LUATEX_DIR OUT_DIR
-# (with the TRAIL_CFLAGS and the WASM of the build)
+# (with the TRAIL_CFLAGS, the WASM and the TAGS of the build: TAGS=1 adds the
+# runtime of the tags)
 set -e
 T=$(cd "$(dirname "$0")" && pwd); C=$(cd "$T/../.." && pwd)
 B=$(cd "$1" && pwd)/build; K=$2
 if [ -n "${WASM:-}" ]; then
   WASM=$(cd "$WASM" && pwd); cc=emcc
 else cc=gcc; fi
-for r in retcon_trail retcon_io; do $cc -std=gnu11 -O2 -g $TRAIL_CFLAGS -c "$C/runtime/$r.c" -o "$K/$r.o"; done
+tag=; [ -z "${TAGS:-}" ] || tag=$K/retcon_tag.o
+for r in retcon_trail retcon_io ${TAGS:+retcon_tag}; do $cc -std=gnu11 -O2 -g $TRAIL_CFLAGS -c "$C/runtime/$r.c" -o "$K/$r.o"; done
 $cc -std=gnu11 -O2 -Wall $TRAIL_CFLAGS -I "$C/runtime" -c "$T/walk.c" -o "$K/walk.o"
 $cc -std=gnu11 -O2 -Wall -I "$C/runtime" -c "$T/kpse-io.c" -o "$K/kpse-io.o"
 W=$B/texk/web2c
@@ -16,7 +18,7 @@ if [ -n "${WASM:-}" ]; then
   # the runtime is the allocator of the program; node runs it
   wasm=$C/tools/wasm; out=$WASM; . "$wasm/flags.sh"
   em++ -o "$K/luatex.js" "$K"/obj/*.o "$K/prims.o" "$K/entries.o" \
-    "$K/retcon_trail.o" "$K/retcon_io.o" "$K/walk.o" "$K/kpse-io.o" \
+    "$K/retcon_trail.o" "$K/retcon_io.o" $tag "$K/walk.o" "$K/kpse-io.o" \
     "$WASM"/lib/libzzip.a "$WASM"/lib/libpng.a "$WASM"/lib/libpplib.a "$WASM"/lib/libz.a \
     "$WASM"/lib/lib.a "$WASM"/lib/libkpathsea.a -O2 -sNODERAWFS=1 -sALLOW_MEMORY_GROWTH=1 \
     -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=8MB -sEXIT_RUNTIME=1 -sMALLOC=none --pre-js "$wasm/pre.js" \
@@ -25,7 +27,7 @@ if [ -n "${WASM:-}" ]; then
   chmod +x "$K/luatex"; echo "linked: $K/luatex"; exit 0
 fi
 gcc -o "$K/luatex" -Wl,--export-dynamic "$K"/obj/*.o "$K/prims.o" "$K/entries.o" \
-  "$K/retcon_trail.o" "$K/retcon_io.o" "$K/walk.o" "$K/kpse-io.o" \
+  "$K/retcon_trail.o" "$K/retcon_io.o" $tag "$K/walk.o" "$K/kpse-io.o" \
   "$B/libs/zziplib/libzzip.a" "$B/libs/libpng/libpng.a" "$B/libs/pplib/libpplib.a" \
   "$B/libs/zlib/libz.a" "$W/lib/lib.a" "$B/texk/kpathsea/.libs/libkpathsea.a" -lm -ldl 2> "$K/link.txt" \
   && echo "linked: $K/luatex" || { echo "link failed"; grep -m5 'undefined reference' "$K/link.txt"; exit 1; }

@@ -1,0 +1,745 @@
+diff -ruN a/luatexdir/dvi/dvigen.c b/luatexdir/dvi/dvigen.c
+--- a/luatexdir/dvi/dvigen.c	2026-11-05 17:30:41.054306530 +0900
++++ b/luatexdir/dvi/dvigen.c	2026-11-05 17:34:22.380424186 +0900
+@@ -885,6 +885,42 @@
+ 
+ /*tex
+ 
++    The input clock in the \DVI\ file (as in the \XDV\ of TeXpresso's
++    \XETEX, read by its app and stripped by tools/xdv-strip-tags for the other
++    readers): the tags of the glyphs set on the page, in runs. An operation
++    250, the context (4 bytes), the number of runs (2 bytes, here 1) and a run
++    of length 0 at a tag (4 + 2 bytes) opens a run at that tag for the
++    characters set after it (not in virtual fonts), each one the tag after
++    the previous; it is written when a glyph's tag is not the next of the run.
++    A tag 0 (no place) closes the run.
++
++*/
++
++static boolean dvi_tags_open = false;
++static unsigned int dvi_tags_next = 0, dvi_tags_ctx = 0;
++
++void dvi_glyph_tag(unsigned int t, unsigned int ctx)
++{
++    if (dvi_tags_open && t == dvi_tags_next && ctx == dvi_tags_ctx) {
++        dvi_tags_next++;
++        return;
++    }
++    if (t == 0 && !dvi_tags_open)
++        return;
++    dvi_out(250);
++    dvi_four((int) ctx);
++    dvi_out(0);
++    dvi_out(1);
++    dvi_four((int) t);
++    dvi_out(0);
++    dvi_out(0);
++    dvi_tags_open = t != 0;
++    dvi_tags_next = t + 1;
++    dvi_tags_ctx = ctx;
++}
++
++/*tex
++
+ A mild optimization of the output is performed by the |dvi_pop| routine, which
+ issues a |pop| unless it is possible to cancel a `|push| |pop|' pair. The
+ parameter to |dvi_pop| is the byte address following the old |push| that matches
+@@ -1478,6 +1514,7 @@
+     ensure_output_state(pdf, ST_HEADER_WRITTEN);
+     /*tex Initialize variables as |ship_out| begins */
+     page_loc = dvi_offset + dvi_ptr;
++    dvi_tags_open = false;
+     dvi_out(bop);
+     for (k = 0; k <= 9; k++)
+         dvi_four(count(k));
+diff -ruN a/luatexdir/dvi/dvigen.h b/luatexdir/dvi/dvigen.h
+--- a/luatexdir/dvi/dvigen.h	2026-11-05 17:30:41.054346681 +0900
++++ b/luatexdir/dvi/dvigen.h	2026-11-05 17:34:22.380508598 +0900
+@@ -37,6 +37,7 @@
+ /*tex Specific injections. */
+ 
+ extern void dvi_place_glyph(PDF pdf, internal_font_number f, int c, int ex);
++extern void dvi_glyph_tag(unsigned int t, unsigned int ctx);
+ extern void dvi_place_rule(PDF pdf, halfword q, scaledpos size,int callback_id);
+ extern void dvi_special(PDF pdf, halfword p);
+ 
+diff -ruN a/luatexdir/pdf/pdffont.c b/luatexdir/pdf/pdffont.c
+--- a/luatexdir/pdf/pdffont.c	2026-11-05 17:30:41.072315809 +0900
++++ b/luatexdir/pdf/pdffont.c	2026-11-05 17:34:22.380545928 +0900
+@@ -68,6 +68,10 @@
+     if (has_packet(f, c)) {
+         do_vf_packet(pdf, f, c, ex_glyph);
+     } else {
++        /*tex The input clock: the tag of the glyph (see |dvi_glyph_tag|). */
++        input_clock_trace_glyph(p);
++        if (pdf->o_mode == OMODE_DVI)
++            dvi_glyph_tag((unsigned int) synctex_tag_glyph(p), (unsigned int) synctex_line_glyph(p));
+       backend_out_node_glyph[BACKEND_INDEX(glyph_node)] (pdf, f, c, ex_glyph);
+     }
+     return ci;
+diff -ruN a/luatexdir/tex/expand.c b/luatexdir/tex/expand.c
+--- a/luatexdir/tex/expand.c	2026-11-05 17:30:41.073968318 +0900
++++ b/luatexdir/tex/expand.c	2026-11-05 18:11:04.633642363 +0900
+@@ -648,6 +648,23 @@
+     halfword save_warning_index = warning_index;
+     /*tex character used in parameter */
+     int match_chr = 0;
++    /*tex
++        The input clock: the call, where the name was read, in the caller of
++        the macros it ends (a tail call, whose level is ended before this one
++        begins).
++    */
++    unsigned int call_ctx = cur_ctx, call_tag = cur_tag;
++    int call_placed = cur_placed;
++    {
++        int k;
++        for (k = input_ptr; k >= 0; k--) {
++            in_state_record *s = k == input_ptr ? &cur_input : &input_stack[k];
++            if (s->state_field != token_list || s->loc_field != null || s->index_field == v_template)
++                break;
++            if (s->index_field == macro && s->ctx_field == call_ctx)
++                call_ctx = s->caller_ctx_field;
++        }
++    }
+     warning_index = cur_cs;
+     ref_count = cur_chr;
+     r = token_link(ref_count);
+@@ -926,6 +943,8 @@
+         end_token_list();
+     }
+     begin_token_list(ref_count, macro);
++    cur_input.ctx_field = call_placed ? input_clock_intern(call_ctx, call_tag) : call_ctx;
++    cur_input.caller_ctx_field = call_ctx;
+     iname = warning_index;
+     iloc = token_link(r);
+     if (n > 0) {
+diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
+--- a/luatexdir/tex/inputstack.c	2026-11-05 17:30:41.074099370 +0900
++++ b/luatexdir/tex/inputstack.c	2026-11-05 18:11:04.633264956 +0900
+@@ -37,6 +37,187 @@
+ 
+ in_state_record cur_input;
+ 
++/*tex
++
++    The input clock (see |inputstack.h|). A line of a file takes as many
++    positions as its bytes (with one for a LF after a CR), and at least one
++    more than its characters, for the end of line. An entry of the log is
++    added wherever the positions stop following the bytes of one file, with
++    the place of the \.{\\input} (parent: the last character read from the
++    file opening it, the same for all the entries of a file opened once,
++    resumed after a child). The clock starts at 1: a tag 0 is no place. All
++    of it is state of the compartment, restored by the backtracks.
++
++*/
++
++unsigned int input_clock = 1, cur_tag = 0;
++unsigned int input_clock_name_tag = 0, input_clock_opening = 0;
++input_clock_entry *input_clock_log = NULL;
++int input_clock_log_len = 0, input_clock_log_cap = 0;
++char **input_clock_files = NULL;
++int input_clock_file_count = 0;
++
++/*tex The line of |buffer[first..last)|, of |bytes| from |offset| in |file|, enters |cur_input|. */
++
++void input_clock_line(int file, long long offset, long long bytes)
++{
++    long long n = (long long) (last - first) + 1;
++    input_clock_entry *e = input_clock_log_len ? &input_clock_log[input_clock_log_len - 1] : NULL;
++    /*tex A new entry, unless the line continues the bytes of the last one. */
++    if (file < 0 || !e || e->file != file || e->offset + (long long) (input_clock - e->clock) != offset
++        || e->parent != cur_input.clock_parent_field) {
++        if (input_clock_log_len == input_clock_log_cap) {
++            input_clock_log_cap = input_clock_log_cap ? 2 * input_clock_log_cap : 1024;
++            input_clock_log = xrealloc(input_clock_log, (unsigned) input_clock_log_cap * sizeof *input_clock_log);
++        }
++        e = &input_clock_log[input_clock_log_len++];
++        e->clock = input_clock;
++        e->file = file;
++        e->offset = offset;
++        e->parent = cur_input.clock_parent_field;
++    }
++    cur_input.line_base_field = input_clock;
++    cur_input.reduced_field = -1;
++    cur_input.reduced_by_field = 0;
++    input_clock += (unsigned int) (bytes > n ? bytes : n);
++}
++
++/*tex
++
++    The contexts of the macro calls: a context is a call (the place of the
++    name of the macro) in a context, interned; 0 is outside any call. The
++    tokens read from an input level have its context (|cur_ctx|, set with
++    |cur_tag|): a macro gets that of its call, its parameters that of the
++    caller (where the arguments were read), a file or other token list that
++    of the last token read when it began. A call whose name has no place of
++    its own (from the format, whose tokens keep the place of the last one
++    read) is the context it is made in. State of the compartment too.
++
++*/
++
++unsigned int cur_ctx = 0;
++int cur_placed = 0;
++input_clock_call *input_clock_calls = NULL;
++int input_clock_call_count = 0;
++static int input_clock_call_cap = 0, *input_clock_call_hash = NULL, input_clock_call_hash_size = 0;
++
++static unsigned int input_clock_call_slot(unsigned int parent, unsigned int tag)
++{
++    unsigned long long x = ((unsigned long long) parent << 32 | tag) * 0x9e3779b97f4a7c15ull;
++    return (unsigned int) (x >> 32) & (unsigned int) (input_clock_call_hash_size - 1);
++}
++
++unsigned int input_clock_intern(unsigned int parent, unsigned int tag)
++{
++    int i;
++    unsigned int h;
++    if (input_clock_call_count == 0) {
++        input_clock_call_cap = 1024;
++        input_clock_calls = xmalloc((unsigned) input_clock_call_cap * sizeof *input_clock_calls);
++        input_clock_calls[0].parent = input_clock_calls[0].tag = 0;
++        input_clock_call_count = 1;
++    }
++    if (tag == 0 || tag == input_clock_calls[parent].tag)
++        return parent;
++    if (2 * (input_clock_call_count + 1) > input_clock_call_hash_size) {
++        free(input_clock_call_hash);
++        input_clock_call_hash_size = input_clock_call_hash_size ? 2 * input_clock_call_hash_size : 4096;
++        input_clock_call_hash = xmalloc((unsigned) input_clock_call_hash_size * sizeof *input_clock_call_hash);
++        memset(input_clock_call_hash, -1, (unsigned) input_clock_call_hash_size * sizeof *input_clock_call_hash);
++        for (i = 1; i < input_clock_call_count; i++) {
++            h = input_clock_call_slot(input_clock_calls[i].parent, input_clock_calls[i].tag);
++            while (input_clock_call_hash[h] >= 0)
++                h = (h + 1) & (unsigned int) (input_clock_call_hash_size - 1);
++            input_clock_call_hash[h] = i;
++        }
++    }
++    h = input_clock_call_slot(parent, tag);
++    while ((i = input_clock_call_hash[h]) >= 0) {
++        if (input_clock_calls[i].parent == parent && input_clock_calls[i].tag == tag)
++            return (unsigned int) i;
++        h = (h + 1) & (unsigned int) (input_clock_call_hash_size - 1);
++    }
++    if (input_clock_call_count == input_clock_call_cap) {
++        input_clock_call_cap *= 2;
++        input_clock_calls = xrealloc(input_clock_calls, (unsigned) input_clock_call_cap * sizeof *input_clock_calls);
++    }
++    i = input_clock_call_count++;
++    input_clock_calls[i].parent = parent;
++    input_clock_calls[i].tag = tag;
++    input_clock_call_hash[h] = i;
++    return (unsigned int) i;
++}
++
++/*tex A file opened for reading: its serial. */
++
++int input_clock_open(const char *name)
++{
++    input_clock_files = xrealloc(input_clock_files, (unsigned) (input_clock_file_count + 1) * sizeof *input_clock_files);
++    input_clock_files[input_clock_file_count] = xstrdup(name);
++    return input_clock_file_count++;
++}
++
++/*tex
++
++    The trace of the clock, for tools/luatex/clock-check: with the variable
++    |INPUT_CLOCK_TRACE| set to a file name, each glyph shipped out (|g| tag
++    context character font unicode: the |tounicode| of the character in hex,
++    or |-|, as fonts processed by \LUA\ have glyph indices as characters),
++    then at the end the files (|f| serial name), the fonts used (|F| id
++    file), the log (|e| clock file offset parent) and the contexts of the
++    calls (|c| context parent tag).
++
++*/
++
++static FILE *input_clock_trace_file = NULL;
++static int input_clock_trace_state = 0;
++
++static FILE *input_clock_trace(void)
++{
++    if (input_clock_trace_state == 0) {
++        char *name = getenv("INPUT_CLOCK_TRACE");
++        input_clock_trace_state = 2;
++        if (name != NULL && *name != 0) {
++            input_clock_trace_file = fopen(name, "w");
++            if (input_clock_trace_file != NULL)
++                input_clock_trace_state = 1;
++        }
++    }
++    return input_clock_trace_state == 1 ? input_clock_trace_file : NULL;
++}
++
++void input_clock_trace_glyph(halfword p)
++{
++    FILE *f = input_clock_trace();
++    if (f != NULL) {
++        char *u = char_exists(font(p), character(p)) ? get_charinfo_tounicode(get_charinfo(font(p), character(p))) : NULL;
++        fprintf(f, "g %u %u %d %d %s\n", (unsigned) synctex_tag_glyph(p), (unsigned) synctex_line_glyph(p),
++            (int) character(p), (int) font(p), u != NULL && *u ? u : "-");
++    }
++}
++
++void input_clock_trace_end(void)
++{
++    int i;
++    FILE *f = input_clock_trace();
++    if (f == NULL)
++        return;
++    for (i = 0; i < input_clock_file_count; i++)
++        fprintf(f, "f %d %s\n", i, input_clock_files[i]);
++    for (i = 1; i <= max_font_id(); i++)
++        if (font_used(i))
++            fprintf(f, "F %d %s\n", i, font_filename(i) != NULL ? font_filename(i) : "-");
++    for (i = 0; i < input_clock_log_len; i++)
++        fprintf(f, "e %u %d %lld %u\n", input_clock_log[i].clock, input_clock_log[i].file,
++            input_clock_log[i].offset, input_clock_log[i].parent);
++    for (i = 1; i < input_clock_call_count; i++)
++        fprintf(f, "c %d %u %u\n", i, input_clock_calls[i].parent, input_clock_calls[i].tag);
++    fprintf(f, "end %u\n", input_clock);
++    fclose(f);
++    input_clock_trace_file = NULL;
++    input_clock_trace_state = 2;
++}
++
+ /*tex The number of lines in the buffer, less one: */
+ 
+ int in_open = 0;
+@@ -516,6 +697,8 @@
+     istate = token_list;
+     istart = p;
+     token_type = (unsigned char) t;
++    /*tex The context of the tokens: of the caller for parameters. */
++    cur_input.ctx_field = t == parameter ? input_stack[input_ptr - 1].caller_ctx_field : cur_ctx;
+     if (t >= macro) {
+         /*tex The token list starts with a reference count. */
+         add_token_ref(p);
+@@ -613,6 +796,7 @@
+     istart = p;
+     token_type = backed_up;
+     iloc = p;
++    cur_input.ctx_field = cur_ctx;
+ }
+ 
+ /*tex
+@@ -677,6 +861,49 @@
+     line_partial = false;
+     /*tex Prepare terminal input \SYNCTEX\ information. */
+     synctex_tag = 0;
++    /*tex
++
++        The input clock of this level, until its first line. The parent of
++        its entries: the place of the name of the file (for \.{\input}), or
++        of the last token read, if it is in the stretch of the log of the
++        innermost level of text, opening this one, before what it has read;
++        what it has read otherwise (the place of the macro called there).
++
++    */
++    cur_input.line_base_field = input_clock;
++    cur_input.reduced_field = -1;
++    cur_input.reduced_by_field = 0;
++    cur_input.clock_file_field = -1;
++    cur_input.ctx_field = cur_ctx;
++    cur_input.clock_parent_field = input_clock_opening ? input_clock_opening : cur_tag;
++    input_clock_opening = 0;
++    {
++        int k;
++        for (k = input_ptr - 1; k >= 0; k--) {
++            in_state_record *s = &input_stack[k];
++            if (s->state_field != token_list && s->name_field != 0) {
++                int i = s->loc_field - 1, lo = 0, hi = input_clock_log_len;
++                unsigned int pos;
++                if (i > s->limit_field + 1)
++                    i = s->limit_field + 1;
++                if (i < s->start_field)
++                    i = s->start_field;
++                pos = s->line_base_field + (unsigned int) (i - s->start_field)
++                    - (i == s->reduced_field ? (unsigned int) s->reduced_by_field : 0);
++                while (hi - lo > 1) {
++                    int m = (lo + hi) / 2;
++                    if (input_clock_log[m].clock <= pos)
++                        lo = m;
++                    else
++                        hi = m;
++                }
++                if (!(hi > lo && input_clock_log[lo].clock <= cur_input.clock_parent_field
++                      && cur_input.clock_parent_field <= pos))
++                    cur_input.clock_parent_field = pos;
++                break;
++            }
++        }
++    }
+ }
+ 
+ /*tex
+diff -ruN a/luatexdir/tex/inputstack.h b/luatexdir/tex/inputstack.h
+--- a/luatexdir/tex/inputstack.h	2026-11-05 17:30:41.074127773 +0900
++++ b/luatexdir/tex/inputstack.h	2026-11-05 18:11:04.633086483 +0900
+@@ -38,6 +38,22 @@
+     signed short cattable_field:16; /* category table used by the current line (see textoken.c) */
+     boolean partial_field:8;        /* is the current line partial? (see textoken.c) */
+     boolean nofilter_field:8;       /* used by token filtering */
++    /*tex
++        The input clock (see |inputstack.c|): the clock of |buffer[start]|,
++        plus the bytes removed before |loc| by the reductions of |^^| in
++        control sequence names; the byte of the last one (at its first |^|),
++        with their number; the parent of the entries of the log for the
++        lines of this level; the serial of the file read here, or -1.
++    */
++    unsigned int line_base_field;
++    int reduced_field, reduced_by_field;
++    unsigned int clock_parent_field;
++    int clock_file_field;
++    /*tex
++        The context of the tokens read from this level (see |inputstack.c|);
++        for a macro, that of its call, and the one it is called in.
++    */
++    unsigned int ctx_field, caller_ctx_field;
+ } in_state_record;
+ 
+ extern in_state_record *input_stack;
+@@ -56,6 +72,53 @@
+ #  define  line_catcode_table cur_input.cattable_field
+ #  define  line_partial cur_input.partial_field
+ 
++/*tex
++
++    The input clock: a position for each byte of the lines read (and one
++    for the end of each line), allocated to whole lines as they enter the
++    buffer; |cur_tag| is the position of the last token read. The log maps
++    the clock back to files: an entry (clock, file, byte offset, parent)
++    wherever the positions stop following the bytes of one file. Pseudo
++    files (\scantokens, \LUA\ strings, the terminal) have file -1. The
++    files are by serial, the order of their openings, with their names.
++
++*/
++
++typedef struct { unsigned int clock; int file; long long offset; unsigned int parent; } input_clock_entry;
++extern unsigned int input_clock, cur_tag;
++extern unsigned int input_clock_name_tag, input_clock_opening;
++extern input_clock_entry *input_clock_log;
++extern int input_clock_log_len, input_clock_log_cap;
++extern char **input_clock_files;
++extern int input_clock_file_count;
++extern void input_clock_line(int file, long long offset, long long bytes);
++extern int input_clock_open(const char *name);
++extern void input_clock_trace_glyph(halfword p);
++typedef struct { unsigned int parent, tag; } input_clock_call;
++extern unsigned int cur_ctx;
++extern int cur_placed;
++extern input_clock_call *input_clock_calls;
++extern int input_clock_call_count;
++extern unsigned int input_clock_intern(unsigned int parent, unsigned int tag);
++extern void input_clock_trace_end(void);
++
++/*tex
++    The place of the next byte read at the current level.
++*/
++
++#  define input_clock_here() \
++    (cur_input.line_base_field + (unsigned int) (iloc - istart) \
++        - (iloc == cur_input.reduced_field ? (unsigned int) cur_input.reduced_by_field : 0))
++
++/*tex
++    The tag of a value: given by commode's tag pass when the compartment
++    carries tags, the place of the last token read otherwise. The tag
++    stored for a place: none without the pass.
++*/
++
++static inline unsigned int retcon_tag_of(long long x) { (void) x; return cur_tag; }
++static inline unsigned int retcon_tag_at(long long x) { (void) x; return 0; }
++
+ /*
+ Let's look more closely now at the control variables
+ (|state|,~|index|,~|start|,~|loc|,~|limit|,~|name|),
+diff -ruN a/luatexdir/tex/mainbody.c b/luatexdir/tex/mainbody.c
+--- a/luatexdir/tex/mainbody.c	2026-11-05 17:30:41.074221588 +0900
++++ b/luatexdir/tex/mainbody.c	2026-11-05 17:34:22.380598515 +0900
+@@ -617,6 +617,7 @@
+     int callback_id;
+     callback_id = callback_defined(stop_run_callback);
+     finalize_write_files();
++    input_clock_trace_end();
+     if (tracing_stats_par > 0) {
+         if (callback_id == 0) {
+             /*tex
+diff -ruN a/luatexdir/tex/mlist.c b/luatexdir/tex/mlist.c
+--- a/luatexdir/tex/mlist.c	2026-11-05 17:30:41.074421859 +0900
++++ b/luatexdir/tex/mlist.c	2026-11-05 17:57:46.245726926 +0900
+@@ -1161,6 +1161,8 @@
+     if (type(q) == math_char_node) {
+         math_fam(x) = math_fam(q);
+         math_character(x) = math_character(q);
++        math_tag(x) = math_tag(q);
++        math_ctx(x) = math_ctx(q);
+     } else {
+         math_list(x) = math_list(q);
+     }
+@@ -4292,6 +4294,9 @@
+                 /*tex we could look at neighbours */
+                 *delta = char_italic(cur_f, cur_c);
+                 p = new_glyph(cur_f, cur_c);
++                /*tex The input clock: the place of the character of the noad. */
++                synctex_tag_glyph(p) = math_tag(nucleus(q));
++                synctex_line_glyph(p) = math_ctx(nucleus(q));
+                 protect_glyph_node(p);
+                 reset_attributes(p, node_attr(nucleus(q)));
+                /*tex 
+diff -ruN a/luatexdir/tex/texfileio.c b/luatexdir/tex/texfileio.c
+--- a/luatexdir/tex/texfileio.c	2026-11-05 17:30:41.074880018 +0900
++++ b/luatexdir/tex/texfileio.c	2026-11-05 17:33:19.851991715 +0900
+@@ -514,9 +514,18 @@
+         } else {
+             lua_result = false;
+         }
++    } else if (n == 0) {
++        /*tex A line of the file of this level, at its offset, for the input clock. */
++        long long offset = (long long) ftello(f);
++        lua_result = input_ln(f, bypass_eoln);
++        input_clock_line(cur_input.clock_file_field, offset, lua_result ? (long long) ftello(f) - offset : 0);
+     } else {
+         lua_result = input_ln(f, bypass_eoln);
++        if (lua_result)
++            input_clock_line(-1, 0, 0);
+     }
++    if (callback_id > 0 && lua_result)
++        input_clock_line(-1, 0, 0);
+     if (lua_result == true) {
+         /*tex Fix up the input buffer using callbacks */
+         if (last >= first) {
+@@ -605,6 +614,7 @@
+         while ((iloc < last) && (buffer[iloc] == ' '))
+             incr(iloc);
+         if (iloc < last) {
++            input_clock_line(-1, 0, 0);
+             return true;
+         }
+     }
+@@ -623,6 +633,7 @@
+         }
+         /*tex Return unless the line was all blank. */
+         if (iloc < last) {
++            input_clock_line(-1, 0, 0);
+             return true;
+         }
+         fputs("Please type the name of your input file.\n", term_out);
+@@ -650,6 +661,8 @@
+         ilimit=0;
+         fatal_error("End of file on the terminal!");
+     }
++    /*tex A line of the terminal, for the input clock. */
++    input_clock_line(-1, 0, 0);
+     /*tex The user's line ended with \.{<return>}: */
+     term_offset = 0;
+     /*tex Prepare to echo the input. */
+@@ -1006,6 +1019,8 @@
+         get_x_token();
+     } while (cur_cmd == spacer_cmd);
+ 
++    /*tex The place of the name of the file: the parent of its lines. */
++    input_clock_name_tag = cur_tag;
+     back_input();
+     if (cur_cmd != left_brace_cmd) {
+         /*tex Set |cur_name| to desired file name. */
+@@ -1016,8 +1031,10 @@
+     fn = pack_file_name(cur_name, cur_area, cur_ext);
+     while (1) {
+         /*tex Set up |cur_file| and new level of input. */
++        input_clock_opening = input_clock_name_tag;
+         begin_file_reading();
+         if (lua_a_open_in(&cur_file, fn, 0)) {
++            cur_input.clock_file_field = input_clock_open(fullnameoffile);
+             break;
+         }
+         /*tex Remove the level that didn't work. */
+diff -ruN a/luatexdir/tex/texmath.c b/luatexdir/tex/texmath.c
+--- a/luatexdir/tex/texmath.c	2026-11-05 17:30:41.074928349 +0900
++++ b/luatexdir/tex/texmath.c	2026-11-05 18:11:04.634600526 +0900
+@@ -1478,6 +1478,9 @@
+     }
+     type(p) = math_char_node;
+     math_character(p) = mval.character_value;
++    /*tex The input clock: the node was made before its character was read. */
++    math_tag(p) = cur_tag;
++    math_ctx(p) = cur_ctx;
+     if ((mval.class_value == math_use_current_family_code) && cur_fam_par_in_range)
+         math_fam(p) = cur_fam_par;
+     else if ((mval.family_value == var_fam_par) && var_fam_par_in_range && cur_fam_par_in_range)
+diff -ruN a/luatexdir/tex/texnodes.c b/luatexdir/tex/texnodes.c
+--- a/luatexdir/tex/texnodes.c	2026-11-05 17:30:41.074996776 +0900
++++ b/luatexdir/tex/texnodes.c	2026-11-05 18:11:04.634465770 +0900
+@@ -1714,6 +1714,15 @@
+     switch (i) {
+         case glyph_node:
+             init_lang_data(n);
++            /*tex Made by \LUA: at the place of the last token read. */
++            synctex_tag_glyph(n) = cur_tag;
++            synctex_line_glyph(n) = cur_ctx;
++            break;
++        case math_char_node:
++        case math_text_char_node:
++            /*tex The input clock: the place of the character read. */
++            math_tag(n) = cur_tag;
++            math_ctx(n) = cur_ctx;
+             break;
+         case hlist_node:
+         case vlist_node:
+@@ -1776,10 +1785,7 @@
+         /*tex See table above. */
+         switch (i) {
+             case glyph_node:
+-                if (synctex_anyway_mode > 1) {
+-                    synctex_tag_glyph(n) = forced_tag ? forced_tag : cur_input.synctex_tag_field;
+-                    synctex_line_glyph(n) = forced_line ? forced_line : synctex_line_field ? synctex_line_field : line;
+-                }
++                /*tex The fields of \SYNCTEX\ hold the input clock (|new_glyph_node|). */
+                 break;
+             case glue_node:
+                 if (synctex_anyway_mode < 4) {
+@@ -1859,10 +1865,9 @@
+ {
+     register halfword n = get_node(glyph_node_size);
+     (void) memset((void *) (varmem + n + 1), 0, (sizeof(memory_word) * (glyph_node_size - 1)));
+-    if (synctex_anyway_mode > 1) {
+-        synctex_tag_glyph(n) = forced_tag ? forced_tag : cur_input.synctex_tag_field;
+-        synctex_line_glyph(n) = forced_line ? forced_line : synctex_line_field ? synctex_line_field : line;
+-    }
++    /*tex The input clock: see |new_glyph_node|. */
++    synctex_tag_glyph(n) = cur_tag;
++    synctex_line_glyph(n) = cur_ctx;
+     type(n) = glyph_node;
+     subtype(n) = 0;
+     return n;
+@@ -1872,10 +1877,17 @@
+ {
+     register halfword n = get_node(glyph_node_size);
+     (void) memset((void *) (varmem + n + 1), 0, (sizeof(memory_word) * (glyph_node_size - 1)));
+-    if (synctex_anyway_mode > 1) {
+-        synctex_tag_glyph(n) = forced_tag ? forced_tag : cur_input.synctex_tag_field;
+-        synctex_line_glyph(n) = forced_line ? forced_line : synctex_line_field ? synctex_line_field : line;
+-    }
++    /*tex
++
++        The input clock: the fields of \SYNCTEX\ of a glyph hold the place of
++        its character in the input (|synctex_tag_glyph|, by default that of
++        the last token read) and the context of the macro calls it was made
++        in (|synctex_line_glyph|, |cur_ctx|). Copies keep them; the changes
++        of the character by \LUA\ (font processing) leave them.
++
++    */
++    synctex_tag_glyph(n) = cur_tag;
++    synctex_line_glyph(n) = cur_ctx;
+     type(n) = glyph_node;
+     subtype(n) = 0;
+     build_attribute_list(n);
+@@ -4437,6 +4449,7 @@
+         set_to_glyph(p);
+         font(p) = f;
+         character(p) = c;
++        synctex_tag_glyph(p) = retcon_tag_of(c);
+     }
+     return p;
+ }
+@@ -4481,6 +4494,7 @@
+     set_to_character(p);
+     font(p) = f;
+     character(p) = c;
++    synctex_tag_glyph(p) = retcon_tag_of(c);
+     lang_data(p) = make_lang_data(uc_hyph_par, cur_lang_par, left_hyphen_min_par, right_hyphen_min_par);
+     return p;
+ }
+diff -ruN a/luatexdir/tex/texnodes.h b/luatexdir/tex/texnodes.h
+--- a/luatexdir/tex/texnodes.h	2026-11-05 17:30:41.075062732 +0900
++++ b/luatexdir/tex/texnodes.h	2026-11-05 18:11:04.634679824 +0900
+@@ -690,9 +690,17 @@
+ 
+ /* accessors for the |nucleus|-style node fields */
+ 
+-#  define math_kernel_node_size 3
++/*tex
++    One word more for the input clock: the place of the character
++    (|math_tag|, set when the node is made, kept by the copies) and the
++    context of the macro calls (|math_ctx|), given to the glyph
++    made from it.
++*/
++#  define math_kernel_node_size 4
+ #  define math_fam(a)           vinfo((a)+2)
+ #  define math_character(a)     vlink((a)+2)
++#  define math_tag(a)           vinfo((a)+3)
++#  define math_ctx(a)           vlink((a)+3)
+ #  define math_list(a)          vlink((a)+2)
+ 
+ /* accessors for the |delimiter|-style two-word subnode fields */
+diff -ruN a/luatexdir/tex/textoken.c b/luatexdir/tex/textoken.c
+--- a/luatexdir/tex/textoken.c	2026-11-05 17:30:41.075147426 +0900
++++ b/luatexdir/tex/textoken.c	2026-11-05 18:11:04.633506951 +0900
+@@ -165,15 +165,16 @@
+         p = fix_mem_end;
+     } else {
+         /*tex The big dynamic storage area. */
+-        smemory_word *new_fixmem;
+         t = (fix_mem_max / 5);
+-        new_fixmem = fixmemcast(realloc(fixmem, sizeof(smemory_word) * (fix_mem_max + t + 1)));
+-        if (new_fixmem == NULL) {
++        /*tex
++            Reallocated in place, for the tags of commode (whose plane follows
++            the allocations of |fixmem|): an overflow ends the run.
++        */
++        fixmem = fixmemcast(realloc(fixmem, sizeof(smemory_word) * (fix_mem_max + t + 1)));
++        if (fixmem == NULL) {
+             /*tex If memory is exhausted, display possible runaway text. */
+             runaway();
+             overflow("token memory size", fix_mem_max);
+-        } else {
+-            fixmem = new_fixmem;
+         }
+         memset(voidcast(fixmem + fix_mem_max + 1), 0, t * sizeof(smemory_word));
+         fix_mem_max += t;
+@@ -1228,6 +1229,9 @@
+   SWITCH:
+     if (iloc <= ilimit) {
+         /*tex current line not yet finished */
++        cur_tag = input_clock_here();
++        cur_ctx = cur_input.ctx_field;
++        cur_placed = 1;
+         do_buffer_to_unichar(cur_chr, iloc);
+       RESWITCH:
+         if (detokenized_line()) {
+@@ -1787,6 +1791,10 @@
+         }
+         l = k;
+         ilimit = ilimit - d;
++        /*tex The clock of the bytes moved; the reduced character, at its first |^|. */
++        cur_input.line_base_field += (unsigned int) d;
++        cur_input.reduced_field = *kk - 1;
++        cur_input.reduced_by_field = d;
+         while (l <= ilimit) {
+             buffer[l] = buffer[l + d];
+             l++;
+@@ -1821,6 +1829,7 @@
+             if (iname <= 20) {
+                 if (pseudo_input()) {
+                     /*tex Not end of file; set |ilimit|. */
++                    input_clock_line(-1, 0, 0);
+                     firm_up_the_line();
+                     line_catcode_table = DEFAULT_CAT_TABLE;
+                     if ((iname == 19) && (pseudo_lines(pseudo_files) == null))
+@@ -1845,6 +1854,7 @@
+                             break;
+                         case 1:
+                             /*tex string */
++                            input_clock_line(-1, 0, 0);
+                             firm_up_the_line();
+                             line_catcode_table = (short) luacstring_cattable();
+                             line_partial = (signed char) luacstring_partial();
+@@ -1979,6 +1989,11 @@
+ static boolean get_next_tokenlist(void)
+ {
+     register halfword t = token_info(iloc);
++    /*tex The tokens of the format have no place: the last one read stays. */
++    if (retcon_tag_of(t) != 0)
++        cur_tag = retcon_tag_of(t);
++    cur_ctx = cur_input.ctx_field;
++    cur_placed = retcon_tag_of(t) != 0;
+     /*tex Move to next. */
+     iloc = token_link(iloc);
+     if (t >= cs_token_flag) {

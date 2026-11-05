@@ -1,0 +1,12 @@
+# Tags of the LuaTeX compartment (boundary -tags, lib/trail/tag.ml): the
+# place in the input of each token, its input clock (as set by
+# tools/luatex/luatex-input-clock.patch)
+
+# The place of the last token read, by get_next
+ambient cur_tag
+
+# The token being processed
+tagged cur_tok cur_cs cur_chr cur_cmd
+
+# The tokens of token lists: token_info(p)
+field fixmem hhlh

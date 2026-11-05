@@ -30,6 +30,8 @@ export TEXMFCNF=/usr/share/texmf-dist/web2c TEXMFROOT=/usr/share TEXMFDIST=/usr/
 export TEXMFLOCAL=/usr/local/share/texmf:/usr/share/texmf TEXMFSYSVAR=/var/lib/texmf TEXMFSYSCONFIG=/etc/texmf
 export SOURCE_DATE_EPOCH=1700000000 FORCE_SOURCE_DATE=1
 F=$W/fmt/lualatex.fmt
+# the references are runs of this build: those of another one would differ
+rm -rf "$W"/ref-*
 if [ ! -f "$F" ]; then
   mkdir -p "$W/fmt"
   ini=$L/build/texk/web2c/luatex

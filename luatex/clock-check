@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""Check the input clock of a LuaTeX built with CLOCK=1 or TAGS=1
+(tools/luatex/build-retcon): the tag of each glyph shipped out, resolved
+through the log of the clock to a byte of a file, against the character of
+the glyph.
+
+usage: clock-check TRACE [DIR]
+
+TRACE is the file written by a run with INPUT_CLOCK_TRACE=TRACE; DIR, the
+directory of the run (the files opened as ./NAME). Prints the counts:
+the glyphs at their character (the one of the glyph, decoded from UTF-8 at
+the byte of the tag), at an end of line, elsewhere (made by a macro, by
+font processing: ligatures, hyphens...), untagged (tag 0: tokens of the
+format), from pseudo files (\\scantokens, Lua strings), before the log;
+and a sample of the glyphs elsewhere. Exits 1 when a tag is past the clock
+or a file is unreadable."""
+import bisect, os, subprocess, sys, unicodedata
+
+
+def unicodes(path):
+    """glyph index -> code point of an OpenType font (its cmap), or None"""
+    try:
+        from fontTools.ttLib import TTFont
+        f = TTFont(path, fontNumber=0, lazy=True)
+        out = {}
+        for u, name in sorted(f.getBestCmap().items(), reverse=True):
+            out[f.getGlyphID(name)] = u
+        return out
+    except Exception as e:
+        print(f'font {path}: {e}')
+        return None
+
+
+def main():
+    if len(sys.argv) not in (2, 3):
+        sys.exit(__doc__.split('\n\n')[1])
+    trace = sys.argv[1]
+    run_dir = sys.argv[2] if len(sys.argv) == 3 else os.path.dirname(os.path.abspath(trace))
+    glyphs, files, fonts, log, calls, end = [], {}, {}, [], {}, None
+    with open(trace) as f:
+        for line in f:
+            w = line.split(' ', 2)
+            if w[0] == 'g':
+                t, ctx, ch, font, u = line.split()[1:]
+                # the character: the tounicode of the glyph (its first code
+                # point), when the font has one (glyph indices), or itself
+                if u != '-' and len(u) >= 4:
+                    ch = int(u[:4], 16)
+                    if 0xD800 <= ch < 0xDC00 and len(u) >= 8:
+                        ch = 0x10000 + (ch - 0xD800) * 0x400 + (int(u[4:8], 16) - 0xDC00)
+                glyphs.append((int(t), int(ctx), int(ch), int(font), u == '-'))
+            elif w[0] == 'f':
+                files[int(w[1])] = w[2].rstrip('\n')
+            elif w[0] == 'F':
+                fonts[int(w[1])] = w[2].rstrip('\n')
+            elif w[0] == 'e':
+                c, fi, off, par = map(int, line.split()[1:])
+                log.append((c, fi, off, par))
+            elif w[0] == 'c':
+                i, par, tag = map(int, line.split()[1:])
+                calls[i] = (par, tag)
+            elif w[0] == 'end':
+                end = int(w[1])
+    if end is None:
+        sys.exit(f'{trace}: no end (the run did not finish)')
+    clocks = [e[0] for e in log]
+    # the OpenType fonts: their glyphs are glyph indices in DVI mode
+    maps = {}
+    for i, name in fonts.items():
+        if name.lower().endswith(('.otf', '.ttf', '.otc', '.ttc')):
+            path = name if os.path.isabs(name) else subprocess.run(
+                ['kpsewhich', name], capture_output=True, text=True).stdout.strip()
+            maps[i] = unicodes(path) if path else None
+    glyphs = [(t, ctx, maps[font].get(ch, -1) if maps.get(font) is not None and u else ch, font)
+              for t, ctx, ch, font, u in glyphs]
+    contents = {}
+
+    def data(fi):
+        if fi not in contents:
+            name = files[fi]
+            path = name if os.path.isabs(name) else os.path.join(run_dir, name)
+            try:
+                contents[fi] = open(path, 'rb').read()
+            except OSError as e:
+                print(f'unreadable: {name}: {e}')
+                contents[fi] = None
+        return contents[fi]
+
+    def char_at(b, i):
+        """the code point of the UTF-8 sequence at b[i], or None"""
+        if i >= len(b):
+            return None
+        c = b[i]
+        n = 0 if c < 0x80 else 1 if c >> 5 == 6 else 2 if c >> 4 == 14 else 3 if c >> 3 == 30 else -1
+        if n < 0:
+            return None
+        v = c & (0x7F >> n if n else 0x7F)
+        for k in range(1, n + 1):
+            if i + k >= len(b):
+                return None
+            v = v << 6 | b[i + k] & 0x3F
+        return v
+
+    def ligature(b, i, ch):
+        """the glyph a ligature (or a composed character) of the characters at b[i]"""
+        if ch < 0 or ch >= 0x110000:
+            return False
+        d = unicodedata.normalize('NFKD', chr(ch))
+        return len(d) > 1 and b[i:i + 4 * len(d)].decode('utf-8', 'replace').startswith(d)
+
+    count = dict(char=0, eol=0, other=0, zero=0, pseudo=0, none=0)
+    bad, samples = 0, []
+    for t, ctx, ch, font in glyphs:
+        if t == 0:
+            count['zero'] += 1
+            continue
+        if t >= end:
+            bad += 1
+            if bad <= 10:
+                print(f'tag {t} past the clock {end}')
+            continue
+        k = bisect.bisect_right(clocks, t) - 1
+        if k < 0:
+            count['none'] += 1
+            continue
+        c, fi, off, par = log[k]
+        if fi < 0:
+            count['pseudo'] += 1
+            continue
+        b = data(fi)
+        if b is None:
+            bad += 1
+            continue
+        i = off + (t - c)
+        if i >= len(b) or b[i] in (10, 13):
+            count['eol'] += 1
+            continue
+        if char_at(b, i) == ch or ligature(b, i, ch):
+            count['char'] += 1
+            continue
+        count['other'] += 1
+        if len(samples) < 12:
+            samples.append((ch, files[fi], b, i))
+    print(f'{len(glyphs)} glyphs: {count["char"]} at their character (or ligature), {count["eol"]} at an end of line, '
+          f'{count["other"]} elsewhere (made, or by font processing), {count["zero"]} untagged, '
+          f'{count["pseudo"]} from pseudo files, {count["none"]} before the log; '
+          f'{len(files)} files, {len(log)} log entries, clock {end}')
+    for ch, name, b, i in samples:
+        a = b[max(0, i - 20):i].decode('utf-8', 'replace')
+        z = b[i:i + 20].decode('utf-8', 'replace')
+        print(f'  {chr(ch) if 32 <= ch < 0x110000 else ch!r} at {os.path.basename(name)}: {a + "|" + z!r}')
+    # the contexts: each call at the name of a macro (an escape character,
+    # or an active character), its parent an earlier call
+    def place(t):
+        k = bisect.bisect_right(clocks, t) - 1
+        if k < 0 or log[k][1] < 0:
+            return None
+        c, fi, off, par = log[k]
+        b = data(fi)
+        return None if b is None else (b, off + (t - c), fi)
+    ccount = dict(cs=0, other=0, pseudo=0)
+    csamples = []
+    for i, (par, tag) in calls.items():
+        if par >= i or (par and par not in calls):
+            bad += 1
+            if bad <= 10:
+                print(f'call {i}: parent {par}')
+        r = place(tag)
+        if r is None:
+            ccount['pseudo'] += 1
+        elif r[1] < len(r[0]) and r[0][r[1]] in b'\\~':
+            ccount['cs'] += 1
+        else:
+            ccount['other'] += 1
+            if len(csamples) < 8:
+                csamples.append(r)
+    depth = {0: 0}
+    for i in sorted(calls):
+        depth[i] = depth.get(calls[i][0], 0) + 1
+    in_ctx = sum(1 for g in glyphs if g[1])
+    print(f'{len(calls)} contexts: {ccount["cs"]} calls at a control sequence, {ccount["other"]} elsewhere, '
+          f'{ccount["pseudo"]} from pseudo files; depth up to {max(depth.values())}; '
+          f'{in_ctx} glyphs in a context')
+    for b, i, fi in csamples:
+        print(f'  at {os.path.basename(files[fi])}: '
+              f'{(b[max(0, i - 20):i].decode("utf-8", "replace") + "|" + b[i:i + 20].decode("utf-8", "replace"))!r}')
+    sys.exit(1 if bad else 0)
+
+
+if __name__ == '__main__':
+    main()

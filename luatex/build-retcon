@@ -27,13 +27,19 @@
 # wasm32-emscripten), against the headers and the outside libraries of
 # tools/luatex/build-wasm-libs in DIR; OUT_DIR/luatex runs it with node.
 # Its automatic variables are zeroed (RETCON_INIT= to keep them as they are).
+# With CLOCK=1, the input clock (luatex-input-clock.patch, on a copy of
+# luatexdir in OUT_DIR/patched/luatexdir): the place of each token read, in
+# the glyph nodes, and in the DVI (operations 250); INPUT_CLOCK_TRACE=FILE
+# at run time traces it for tools/luatex/clock-check. With TAGS=1 (implies
+# CLOCK=1), the tags of commode carry the places along the tokens
+# (luatex.tags), and TAG_CHECK=1 checks them.
 # With PATCH_ONLY=1, only the patches, applied verbosely (tools/luatex/import).
 set -e
 if [ $# -ne 2 ]; then sed -n '2,31s/^# \{0,1\}//p' "$0"; exit 2; fi
 T=$(cd "$(dirname "$0")" && pwd); C=$(cd "$T/../.." && pwd)
 L=$(cd "$1" && pwd); B=$L/build
 mkdir -p "$2"; K=$(cd "$2" && pwd)
-rm -rf "$K/src" "$K/obj" "$K/patched"; mkdir -p "$K/src" "$K/obj" "$K/patched"
+rm -rf "$K/src" "$K/obj" "$K/patched" "$K/compile.txt"; mkdir -p "$K/src" "$K/obj" "$K/patched"
 cp -r "$L/source/libs/lua53/lua53-src/src" "$K/patched/lua53"
 cp "$L/source/texk/web2c/luatexdir/tex/maincontrol.c" "$L/source/texk/web2c/luatexdir/lua/luastuff.c" \
   "$L/source/texk/web2c/luatexdir/luapeg/lpeg.c" "$K/patched/"
@@ -48,8 +54,19 @@ if [ -n "${PATCH_ONLY:-}" ]; then
   exit $rc
 fi
 (cd "$K/patched" && patch -s -p1 < "$T/lua53.patch" && patch -s -p1 < "$T/luatexdir.patch")
+[ -z "${TAGS:-}" ] || CLOCK=1
+tags=
+if [ -n "${CLOCK:-}" ]; then
+  # the whole of luatexdir, with the files of luatexdir.patch, then the clock
+  cp -r "$L/source/texk/web2c/luatexdir" "$K/patched/luatexdir"
+  cp "$K/patched/maincontrol.c" "$K/patched/luatexdir/tex/"
+  cp "$K/patched/luastuff.c" "$K/patched/luatexdir/lua/"
+  cp "$K/patched/lpeg.c" "$K/patched/luatexdir/luapeg/"
+  (cd "$K/patched" && patch -s -p1 < "$T/luatex-input-clock.patch")
+  [ -z "${TAGS:-}" ] || tags="-tags $T/luatex.tags${TAG_CHECK:+ -tag-check}"
+fi
 (cd "$C" && dune build bin/boundary_main.exe)
-WALK=1 PATCHED=$K/patched python3 "$T/boundary-args.py" "$B" > "$K/args.txt"
+WALK=1 PATCHED=$K/patched TREE=${CLOCK:+$K/patched/luatexdir} python3 "$T/boundary-args.py" "$B" > "$K/args.txt"
 cc=gcc system="-cc-system-dirs gcc" kcflags=
 if [ -n "${WASM:-}" ]; then
   WASM=$(cd "$WASM" && pwd)
@@ -68,7 +85,7 @@ fi
 cd "$B/texk/web2c"
 "$C/_build/default/bin/boundary_main.exe" $system -report "$K/report.txt" \
   -header "$K/prims.h" -defaults "$K/prims.c" -interface "$K/compartment.h" -out-dir "$K/src" \
-  -trail "$K/entries.c" -io -resume main_control:big_switch -annotations "$T/luatex.trail" \
+  -trail "$K/entries.c" -io -resume main_control:big_switch -annotations "$T/luatex.trail" $tags \
   $(cat "$K/args.txt") > "$K/boundary.out" 2> "$K/warnings.txt"
 echo "boundary: $(ls "$K/src" | wc -l) units"
 for f in "$K"/src/*.c; do

@@ -6,7 +6,9 @@ usage: boundary-args.py BUILD_DIR
 
 With WALK=1, the build of the random walk (walk.c): the patched sources
 are taken from PATCHED (made by build-retcon: lua53/, a copy of the Lua
-sources with lua53.patch, and the files of luatexdir.patch)."""
+sources with lua53.patch, and the files of luatexdir.patch). With TREE, a
+patched copy of luatexdir (the input clock): its files and its include
+directories replace those of the original."""
 import json, os, sys, collections
 build = sys.argv[1]
 cc = json.load(open(os.path.join(build, 'compile_commands.json')))
@@ -37,6 +39,14 @@ def pp_flags(args):
 # WALK=1: the build of the random walk, with the patched files of patched/
 walk = os.environ.get('WALK') == '1'
 patched = os.environ.get('PATCHED', '')
+tree = os.environ.get('TREE', '')
+orig = next((f[:f.index('/luatexdir/') + len('/luatexdir')] for f in
+             (os.path.normpath(os.path.join(c['directory'], c['file'])) for c in cc)
+             if '/texk/web2c/luatexdir/' in f), None)
+def in_tree(x):
+    """x under the original luatexdir, mapped into the copy"""
+    if tree and orig and (x == orig or x.startswith(orig + '/')): return tree + x[len(orig):]
+    return x
 lua_copy = os.path.join(patched, 'lua53')
 lua_src = None
 for c in cc:
@@ -62,7 +72,10 @@ for c in cc:
             if os.path.dirname(f) == lua_src: f = os.path.join(lua_copy, os.path.basename(f))
         if f.endswith('/luatexdir/luatex.c'): flags += ['-D', 'main=luatex_main']
         p = os.path.join(patched, os.path.basename(f))
-        if f.endswith(('/luatexdir/tex/maincontrol.c', '/luatexdir/lua/luastuff.c',
+        if tree:
+            # every unit: the headers of luatexdir are those of the copy
+            flags = [in_tree(x) for x in flags]; f = in_tree(f)
+        elif f.endswith(('/luatexdir/tex/maincontrol.c', '/luatexdir/lua/luastuff.c',
                        '/luatexdir/luapeg/lpeg.c')) and os.path.exists(p):
             # the quoted includes of the original directory
             flags = ['-iquote', os.path.dirname(f)] + flags; f = p
