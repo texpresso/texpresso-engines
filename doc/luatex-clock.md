@@ -15,10 +15,19 @@ it yet.
   position of the last token read is `cur_tag`. A log maps the clock back
   to files: an entry (clock, file, byte offset, parent) wherever the
   positions stop following the bytes of one file. The parent of the
-  entries of a file is the place of its name in the `\input`. The lines of
-  pseudo files (`\scantokens`), of Lua strings (`tex.print`), of `\read`
-  and of the terminal have file -1. The clock starts at 1: tag 0 is no
-  place (the tokens of the format).
+  entries of a file is the place of its name in the `\input` (of a line of
+  `\read`, the place of the `\read`). The files of `\read` have their
+  serial and offsets as those of `\input`. The clock starts at 1: tag 0 is
+  no place (the tokens of the format).
+- **The kept texts.** The lines that cannot be read again from a file are
+  kept by the engine as they are read, each with a newline, in files whose
+  text is `input_clock_file_text` (NULL for the others): one text for all
+  the pseudo files of `\scantokens` and `\scantextokens`
+  (`<\scantokens>`), one for the lines printed by Lua (`<tex.print>`),
+  one for the terminal (`<terminal>`, the command line included), and one
+  per file read through a Lua reader (`open_read_file`) or a pipe, under
+  its name. The parents of the entries tell the invocations apart. So
+  every place has a text: no file -1 is left.
 - **The tags** (`TAGS=1`). commode's tag pass (doc/annotations.md,
   section 3) carries the place of each token along the token lists, with
   `tools/luatex/luatex.tags`: the tokens of `fixmem` (`token_info`), and
@@ -76,28 +85,32 @@ glyph's (for OpenType fonts, mapped back from the glyph index through the
 cmap of the font, with fontTools; a ligature matches the characters it
 decomposes to). On tools/luatex/docs, with `TAGS=1`:
 
-| | glyphs | at their character | elsewhere | pseudo files |
+| | glyphs | at their character | elsewhere | untagged |
 |---|---|---|---|---|
-| hello | 10,449 | 9,647 (92%) | 798 | 1 |
-| big100 | 903,843 | 888,798 (98.3%) | 9,906 | 5,139 |
+| hello | 10,449 | 9,648 (92%) | 798 | 3 |
+| big100 | 903,843 | 893,937 (98.9%) | 9,906 | 0 |
 
 The glyphs elsewhere are made by macros: numbers (`\the\n`, section
 numbers, dates), and big operators whose `\mathchardef` is in a package.
 
 The contexts: each call should be at the name of a macro. On big100,
-92,718 contexts, 83,267 at a control sequence, 569 from pseudo files, and
-8,882 elsewhere: macros named by `\csname` (`\ds@letterpaper` from the
+92,610 contexts, 83,346 at a control sequence, and 9,264 elsewhere
+(among them, lines printed by Lua): macros named by `\csname` (`\ds@letterpaper` from the
 option `letterpaper`), whose name token has the place of the last
 character read, as in XeTeX; up to 42 calls deep.
 
 The meanings: on big100, 21,996 control sequences have a place: 9,015
 at their name, 8,007 at another control sequence (defined through a
-parameter: `\DeclareRobustCommand\bf` defines `\bf␣`), 4,290 elsewhere
+parameter: `\DeclareRobustCommand\bf` defines `\bf␣`), 4,974 elsewhere
 (defined by macros of the format, whose name tokens have no place: the
-last character read, as for `\csname`), 684 in pseudo files. 725,621
-changes (51,416 of catcodes), about 11 MB. The errors and `\show` are
-captured with their messages and places (a test document with an
-undefined control sequence, `\show`, `\errmessage`).
+last character read, as for `\csname`). 725,621 changes (51,416 of
+catcodes), about 11 MB. The kept texts are 45 KB. The errors and `\show`
+are captured with their messages and places.
+
+`tools/luatex/docs/clock.tex` tests the rest: an undefined control
+sequence, `\show`, `\errmessage`, catcodes in a group, `\scantokens`,
+`tex.print` and `tex.sprint`, and `\read` of its own source (80 of its
+81 glyphs at their character, the lines of `\read` at their offsets).
 
 With `TAG_CHECK=1` the tags are checked at every read (hello: 40 million
 reads, big100: 2.3 billion; 0 mismatches). `tools/luatex/check` runs the
@@ -112,7 +125,7 @@ the tag pass) is about +3%.
 
 **wasm** (`TAGS=1 WASM=...`): the same counts as native on big100 (the
 clock differs, the format being made by the compartment), and the DVI is
-the native one once its tags are stripped. The walks are clean (the four of
+the native one once its tags are stripped. The walks are clean (those of
 `tools/luatex/check`, and big100 with two other seeds), with `TAG_CHECK=1`
 too (15.5 billion reads, 0 mismatches). First pass of big100, single
 runs: 9.20 s against 8.70 s without tags, 11.73 s against 11.40 s with a
@@ -120,8 +133,6 @@ checkpoint every 10 steps.
 
 ## 3. Not done yet
 
-- The lines of `\read`, of `\scantokens` and of Lua strings as their own
-  files (they are pseudo, file -1, here).
 - The import pipeline (`tools/luatex/import` builds without the clock; its
   comparison with upstream would strip the operations 250), and
   texpresso.app.

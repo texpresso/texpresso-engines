@@ -7,11 +7,13 @@ the glyph.
 usage: clock-check TRACE [DIR]
 
 TRACE is the file written by a run with INPUT_CLOCK_TRACE=TRACE; DIR, the
-directory of the run (the files opened as ./NAME). Prints the counts:
+directory of the run (the files opened as ./NAME; those whose text the
+engine keeps, as \\scantokens, tex.print and the terminal, are read from
+the trace). Prints the counts:
 the glyphs at their character (the one of the glyph, decoded from UTF-8 at
 the byte of the tag), at an end of line, elsewhere (made by a macro, by
 font processing: ligatures, hyphens...), untagged (tag 0: tokens of the
-format), from pseudo files (\\scantokens, Lua strings), before the log;
+format), without a file (file -1), before the log;
 and a sample of the glyphs elsewhere. Then the contexts of the macro calls
 (each at the name of a macro), the places of the meanings of the control
 sequences (each at the name in its definition: \\NAME, or the active
@@ -42,7 +44,7 @@ def main():
     trace = sys.argv[1]
     run_dir = sys.argv[2] if len(sys.argv) == 3 else os.path.dirname(os.path.abspath(trace))
     glyphs, files, fonts, log, calls, end = [], {}, {}, [], {}, None
-    defs, changes, errors = [], [], []
+    defs, changes, errors, texts = [], [], [], {}
     with open(trace) as f:
         for line in f:
             w = line.split(' ', 2)
@@ -57,6 +59,8 @@ def main():
                 glyphs.append((int(t), int(ctx), int(ch), int(font), u == '-'))
             elif w[0] == 'f':
                 files[int(w[1])] = w[2].rstrip('\n')
+            elif w[0] == 't':
+                texts[int(w[1])] = bytes.fromhex(w[2].strip())
             elif w[0] == 'F':
                 fonts[int(w[1])] = w[2].rstrip('\n')
             elif w[0] == 'e':
@@ -88,6 +92,8 @@ def main():
     glyphs = [(t, ctx, maps[font].get(ch, -1) if maps.get(font) is not None and u else ch, font)
               for t, ctx, ch, font, u in glyphs]
     contents = {}
+
+    contents.update(texts)
 
     def data(fi):
         if fi not in contents:
@@ -157,12 +163,15 @@ def main():
             samples.append((ch, files[fi], b, i))
     print(f'{len(glyphs)} glyphs: {count["char"]} at their character (or ligature), {count["eol"]} at an end of line, '
           f'{count["other"]} elsewhere (made, or by font processing), {count["zero"]} untagged, '
-          f'{count["pseudo"]} from pseudo files, {count["none"]} before the log; '
+          f'{count["pseudo"]} without a file, {count["none"]} before the log; '
           f'{len(files)} files, {len(log)} log entries, clock {end}')
     for ch, name, b, i in samples:
         a = b[max(0, i - 20):i].decode('utf-8', 'replace')
         z = b[i:i + 20].decode('utf-8', 'replace')
         print(f'  {chr(ch) if 32 <= ch < 0x110000 else ch!r} at {os.path.basename(name)}: {a + "|" + z!r}')
+    virtual = sum(1 for i in texts if files[i].startswith('<'))
+    print(f'{len(texts)} files with their text kept: {virtual} pseudo (\\scantokens, tex.print, the terminal), '
+          f'{len(texts) - virtual} read through Lua or a pipe; {sum(len(t) for t in texts.values())} bytes')
     # the contexts: each call at the name of a macro (an escape character,
     # or an active character), its parent an earlier call
     def place(t):
@@ -193,7 +202,7 @@ def main():
         depth[i] = depth.get(calls[i][0], 0) + 1
     in_ctx = sum(1 for g in glyphs if g[1])
     print(f'{len(calls)} contexts: {ccount["cs"]} calls at a control sequence, {ccount["other"]} elsewhere, '
-          f'{ccount["pseudo"]} from pseudo files; depth up to {max(depth.values())}; '
+          f'{ccount["pseudo"]} without a file; depth up to {max(depth.values())}; '
           f'{in_ctx} glyphs in a context')
     for b, i, fi in csamples:
         print(f'  at {os.path.basename(files[fi])}: '
@@ -224,7 +233,7 @@ def main():
             dsamples.append((name, r))
     print(f'{len(defs)} meanings with a place: {dcount["name"]} at their name, '
           f'{dcount["cs"]} at another control sequence (defined through a parameter), {dcount["other"]} elsewhere, '
-          f'{dcount["pseudo"]} from pseudo files; '
+          f'{dcount["pseudo"]} without a file; '
           f'{sum(1 for d in defs if d[1] == 1)} macros')
     for name, (b, i, fi) in dsamples:
         print(f'  \\{name} at {os.path.basename(files[fi])}: '
@@ -240,7 +249,7 @@ def main():
             xcount[at_name(old_place)[0]] += 1
     print(f'{len(changes)} changes: {sum(1 for c in changes if c[1] >= 0)} of meanings '
           f'({xcount["name"]} replacing one with a place at a name, {xcount["other"]} elsewhere, '
-          f'{xcount["pseudo"]} from pseudo files), {sum(1 for c in changes if c[1] < 0)} of catcodes')
+          f'{xcount["pseudo"]} without a file), {sum(1 for c in changes if c[1] < 0)} of catcodes')
     # the errors
     for raised, guilty, ctx, cs, text in errors:
         r = place(raised) if raised else None

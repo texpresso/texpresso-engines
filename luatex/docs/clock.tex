@@ -1,0 +1,24 @@
+% A test of the input clock (tools/luatex/clock-check): errors, \show,
+% catcodes, \scantokens, tex.print and \read, whose glyphs and places
+% are resolved to their text
+\documentclass{article}
+\newcommand\hello[1]{Hello #1!}
+\def\twice#1{#1#1}
+\begin{document}
+\hello{world} \twice{ab}
+{\catcode`\@=11 \def\my@macro{x}\my@macro}
+\undefinedmacro
+\show\hello
+\errmessage{A custom message}
+{\def\twice#1{(#1)}\twice{c}} \twice{d}
+
+\scantokens{Scanned text, \hello{again}.}
+\directlua{tex.print("Printed by Lua.") tex.sprint("Partial ", "lines.")}
+
+\newread\file
+\openin\file=\jobname.tex
+\read\file to\firstline
+\read\file to\secondline
+\closein\file
+Read: \firstline\ and \secondline.
+\end{document}

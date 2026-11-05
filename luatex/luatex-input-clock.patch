@@ -161,8 +161,8 @@ diff -ruN a/luatexdir/tex/expand.c b/luatexdir/tex/expand.c
      if (n > 0) {
 diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
 --- a/luatexdir/tex/inputstack.c	2026-11-05 17:30:41.074099370 +0900
-+++ b/luatexdir/tex/inputstack.c	2026-11-05 18:59:26.181494186 +0900
-@@ -37,6 +37,511 @@
++++ b/luatexdir/tex/inputstack.c	2026-11-05 20:52:37.547650624 +0900
+@@ -37,6 +37,589 @@
  
  in_state_record cur_input;
  
@@ -282,9 +282,78 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
 +int input_clock_open(const char *name)
 +{
 +    input_clock_files = xrealloc(input_clock_files, (unsigned) (input_clock_file_count + 1) * sizeof *input_clock_files);
++    input_clock_texts = xrealloc(input_clock_texts, (unsigned) (input_clock_file_count + 1) * sizeof *input_clock_texts);
 +    input_clock_files[input_clock_file_count] = xstrdup(name);
++    input_clock_texts[input_clock_file_count].text = NULL;
++    input_clock_texts[input_clock_file_count].len = 0;
++    input_clock_texts[input_clock_file_count].cap = 0;
 +    return input_clock_file_count++;
 +}
++
++/*tex
++
++    The files whose text is kept, as it is read, since its bytes cannot be
++    read again from a file: the pseudo files of \scantokens and
++    \scantextokens, the lines printed by \LUA\ (|tex.print|), the files read
++    through a \LUA\ reader (the |open_read_file| callback) and the pipes. Each
++    of their lines is kept with one byte for its end (a newline), its
++    offset the length of the text before it. Their text is
++    |input_clock_file_text|; that of the other files, |NULL|.
++
++*/
++
++input_clock_text *input_clock_texts = NULL;
++
++int input_clock_open_text(const char *name)
++{
++    int k = input_clock_open(name);
++    input_clock_texts[k].cap = 256;
++    input_clock_texts[k].text = xmalloc((unsigned) input_clock_texts[k].cap);
++    return k;
++}
++
++/*tex The line of |buffer[first..last)| of a file whose text is kept: */
++
++void input_clock_text_line(int file)
++{
++    input_clock_text *t = &input_clock_texts[file];
++    long long n = (long long) (last - first) + 1;
++    if (t->len + n > t->cap) {
++        while (t->len + n > t->cap)
++            t->cap *= 2;
++        t->text = xrealloc(t->text, (unsigned) t->cap);
++    }
++    memcpy(t->text + t->len, buffer + first, (size_t) (n - 1));
++    t->text[t->len + n - 1] = '\n';
++    input_clock_line(file, t->len, n);
++    t->len += n;
++}
++
++/*tex
++    The line of a pseudo file: in one text for all those of a kind (0:
++    \scantokens and \scantextokens, 1: \LUA, 2: the terminal), opened at its
++    first line; the parents of the entries of the log tell them apart.
++*/
++
++static int input_clock_pseudo_files[3] = { -1, -1, -1 };
++static const char *input_clock_pseudo_names[3] = { "<\\scantokens>", "<tex.print>", "<terminal>" };
++
++void input_clock_pseudo_line(int kind)
++{
++    if (input_clock_pseudo_files[kind] < 0)
++        input_clock_pseudo_files[kind] = input_clock_open_text(input_clock_pseudo_names[kind]);
++    input_clock_text_line(input_clock_pseudo_files[kind]);
++}
++
++const char *input_clock_file_text(int file, long long *len)
++{
++    *len = input_clock_texts[file].len;
++    return input_clock_texts[file].text;
++}
++
++/*tex The serials of the files of \read, by stream: */
++
++int input_clock_read_files[17];
 +
 +/*tex
 +
@@ -597,7 +666,8 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
 +    |INPUT_CLOCK_TRACE| set to a file name, each glyph shipped out (|g| tag
 +    context character font unicode: the |tounicode| of the character in hex,
 +    or |-|, as fonts processed by \LUA\ have glyph indices as characters),
-+    then at the end the files (|f| serial name), the fonts used (|F| id
++    then at the end the files (|f| serial name, followed by |t| serial
++    text in hex for the files whose text is kept), the fonts used (|F| id
 +    file), the log (|e| clock file offset parent), the contexts of the
 +    calls (|c| context parent tag), the control sequences whose meaning has
 +    a place (|d| p kind place name: code points in hex), the changes (|x|
@@ -638,8 +708,16 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
 +    FILE *f = input_clock_trace();
 +    if (f == NULL)
 +        return;
-+    for (i = 0; i < input_clock_file_count; i++)
++    for (i = 0; i < input_clock_file_count; i++) {
++        long long k;
 +        fprintf(f, "f %d %s\n", i, input_clock_files[i]);
++        if (input_clock_texts[i].text != NULL) {
++            fprintf(f, "t %d ", i);
++            for (k = 0; k < input_clock_texts[i].len; k++)
++                fprintf(f, "%02x", (unsigned char) input_clock_texts[i].text[k]);
++            fprintf(f, "\n");
++        }
++    }
 +    for (i = 1; i <= max_font_id(); i++)
 +        if (font_used(i))
 +            fprintf(f, "F %d %s\n", i, font_filename(i) != NULL ? font_filename(i) : "-");
@@ -674,7 +752,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
  /*tex The number of lines in the buffer, less one: */
  
  int in_open = 0;
-@@ -516,6 +1021,8 @@
+@@ -516,6 +1099,8 @@
      istate = token_list;
      istart = p;
      token_type = (unsigned char) t;
@@ -683,7 +761,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
      if (t >= macro) {
          /*tex The token list starts with a reference count. */
          add_token_ref(p);
-@@ -613,6 +1120,7 @@
+@@ -613,6 +1198,7 @@
      istart = p;
      token_type = backed_up;
      iloc = p;
@@ -691,7 +769,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
  }
  
  /*tex
-@@ -677,6 +1185,49 @@
+@@ -677,6 +1263,49 @@
      line_partial = false;
      /*tex Prepare terminal input \SYNCTEX\ information. */
      synctex_tag = 0;
@@ -743,7 +821,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
  /*tex
 diff -ruN a/luatexdir/tex/inputstack.h b/luatexdir/tex/inputstack.h
 --- a/luatexdir/tex/inputstack.h	2026-11-05 17:30:41.074127773 +0900
-+++ b/luatexdir/tex/inputstack.h	2026-11-05 18:58:11.422233868 +0900
++++ b/luatexdir/tex/inputstack.h	2026-11-05 20:47:31.548144510 +0900
 @@ -38,6 +38,22 @@
      signed short cattable_field:16; /* category table used by the current line (see textoken.c) */
      boolean partial_field:8;        /* is the current line partial? (see textoken.c) */
@@ -767,7 +845,7 @@ diff -ruN a/luatexdir/tex/inputstack.h b/luatexdir/tex/inputstack.h
  } in_state_record;
  
  extern in_state_record *input_stack;
-@@ -56,6 +72,75 @@
+@@ -56,6 +72,82 @@
  #  define  line_catcode_table cur_input.cattable_field
  #  define  line_partial cur_input.partial_field
  
@@ -792,6 +870,13 @@ diff -ruN a/luatexdir/tex/inputstack.h b/luatexdir/tex/inputstack.h
 +extern int input_clock_file_count;
 +extern void input_clock_line(int file, long long offset, long long bytes);
 +extern int input_clock_open(const char *name);
++typedef struct { char *text; long long len, cap; } input_clock_text;
++extern input_clock_text *input_clock_texts;
++extern int input_clock_open_text(const char *name);
++extern void input_clock_text_line(int file);
++extern void input_clock_pseudo_line(int kind);
++extern const char *input_clock_file_text(int file, long long *len);
++extern int input_clock_read_files[17];
 +extern void input_clock_trace_glyph(halfword p);
 +typedef struct { unsigned int parent, tag; } input_clock_call;
 +extern unsigned int cur_ctx;
@@ -856,8 +941,22 @@ diff -ruN a/luatexdir/tex/mainbody.c b/luatexdir/tex/mainbody.c
              /*tex
 diff -ruN a/luatexdir/tex/maincontrol.c b/luatexdir/tex/maincontrol.c
 --- a/luatexdir/tex/maincontrol.c	2026-11-05 17:30:49.934397867 +0900
-+++ b/luatexdir/tex/maincontrol.c	2026-11-05 18:59:00.040517992 +0900
-@@ -4151,6 +4151,8 @@
++++ b/luatexdir/tex/maincontrol.c	2026-11-05 20:44:31.613386087 +0900
+@@ -3984,6 +3984,13 @@
+         fn = pack_file_name(cur_name, cur_area, cur_ext);
+         if (lua_a_open_in(&(read_file[n]), fn, (n + 1))) {
+             read_open[n] = just_open;
++            /*tex The file of the stream, for the input clock, as in |start_input|. */
++            if (*fn == '|' || fullnameoffile == NULL)
++                input_clock_read_files[n] = input_clock_open_text(fn);
++            else if (read_file_callback_id[n + 1] > 0)
++                input_clock_read_files[n] = input_clock_open_text(fullnameoffile);
++            else
++                input_clock_read_files[n] = input_clock_open(fullnameoffile);
+         }
+     }
+ }
+@@ -4151,6 +4158,8 @@
          else if (interaction == error_stop_mode)
              wake_up_terminal();
          tprint_nl("> ");
@@ -866,7 +965,7 @@ diff -ruN a/luatexdir/tex/maincontrol.c b/luatexdir/tex/maincontrol.c
          if (cur_cs != 0) {
              sprint_cs(cur_cs);
              print_char('=');
-@@ -4212,6 +4214,7 @@
+@@ -4212,6 +4221,7 @@
          else if (interaction == error_stop_mode)
              wake_up_terminal();
          tprint_nl("> ");
@@ -930,52 +1029,59 @@ diff -ruN a/luatexdir/tex/printing.c b/luatexdir/tex/printing.c
              return;
 diff -ruN a/luatexdir/tex/texfileio.c b/luatexdir/tex/texfileio.c
 --- a/luatexdir/tex/texfileio.c	2026-11-05 17:30:41.074880018 +0900
-+++ b/luatexdir/tex/texfileio.c	2026-11-05 17:33:19.851991715 +0900
-@@ -514,9 +514,18 @@
-         } else {
++++ b/luatexdir/tex/texfileio.c	2026-11-05 20:52:26.964533071 +0900
+@@ -515,7 +515,25 @@
              lua_result = false;
          }
-+    } else if (n == 0) {
-+        /*tex A line of the file of this level, at its offset, for the input clock. */
-+        long long offset = (long long) ftello(f);
-+        lua_result = input_ln(f, bypass_eoln);
-+        input_clock_line(cur_input.clock_file_field, offset, lua_result ? (long long) ftello(f) - offset : 0);
      } else {
++        /*tex
++            A line of the file of this level, or of the stream of \.{\\read},
++            at its offset, for the input clock (kept, for a pipe).
++        */
++        int file = n == 0 ? cur_input.clock_file_field : input_clock_read_files[n - 1];
++        long long offset = (long long) ftello(f);
          lua_result = input_ln(f, bypass_eoln);
-+        if (lua_result)
++        if (file >= 0 && input_clock_texts[file].text != NULL)
++            input_clock_text_line(file);
++        else
++            input_clock_line(file, offset, lua_result ? (long long) ftello(f) - offset : 0);
++    }
++    if (callback_id > 0) {
++        /*tex A line of a \LUA\ reader: kept. */
++        int file = n == 0 ? cur_input.clock_file_field : input_clock_read_files[n - 1];
++        if (file >= 0 && input_clock_texts[file].text != NULL)
++            input_clock_text_line(file);
++        else if (lua_result)
 +            input_clock_line(-1, 0, 0);
      }
-+    if (callback_id > 0 && lua_result)
-+        input_clock_line(-1, 0, 0);
      if (lua_result == true) {
          /*tex Fix up the input buffer using callbacks */
-         if (last >= first) {
-@@ -605,6 +614,7 @@
+@@ -605,6 +623,7 @@
          while ((iloc < last) && (buffer[iloc] == ' '))
              incr(iloc);
          if (iloc < last) {
-+            input_clock_line(-1, 0, 0);
++            input_clock_pseudo_line(2);
              return true;
          }
      }
-@@ -623,6 +633,7 @@
+@@ -623,6 +642,7 @@
          }
          /*tex Return unless the line was all blank. */
          if (iloc < last) {
-+            input_clock_line(-1, 0, 0);
++            input_clock_pseudo_line(2);
              return true;
          }
          fputs("Please type the name of your input file.\n", term_out);
-@@ -650,6 +661,8 @@
+@@ -650,6 +670,8 @@
          ilimit=0;
          fatal_error("End of file on the terminal!");
      }
 +    /*tex A line of the terminal, for the input clock. */
-+    input_clock_line(-1, 0, 0);
++    input_clock_pseudo_line(2);
      /*tex The user's line ended with \.{<return>}: */
      term_offset = 0;
      /*tex Prepare to echo the input. */
-@@ -1006,6 +1019,8 @@
+@@ -1006,6 +1028,8 @@
          get_x_token();
      } while (cur_cmd == spacer_cmd);
  
@@ -984,14 +1090,20 @@ diff -ruN a/luatexdir/tex/texfileio.c b/luatexdir/tex/texfileio.c
      back_input();
      if (cur_cmd != left_brace_cmd) {
          /*tex Set |cur_name| to desired file name. */
-@@ -1016,8 +1031,10 @@
+@@ -1016,8 +1040,16 @@
      fn = pack_file_name(cur_name, cur_area, cur_ext);
      while (1) {
          /*tex Set up |cur_file| and new level of input. */
 +        input_clock_opening = input_clock_name_tag;
          begin_file_reading();
          if (lua_a_open_in(&cur_file, fn, 0)) {
-+            cur_input.clock_file_field = input_clock_open(fullnameoffile);
++            /*tex Its text kept if it is not read from the file (a pipe, a \LUA\ reader). */
++            if (*fn == '|' || fullnameoffile == NULL)
++                cur_input.clock_file_field = input_clock_open_text(fn);
++            else if (input_file_callback_id[iindex] > 0)
++                cur_input.clock_file_field = input_clock_open_text(fullnameoffile);
++            else
++                cur_input.clock_file_field = input_clock_open(fullnameoffile);
              break;
          }
          /*tex Remove the level that didn't work. */
@@ -1165,7 +1277,7 @@ diff -ruN a/luatexdir/tex/textcodes.c b/luatexdir/tex/textcodes.c
  
 diff -ruN a/luatexdir/tex/textoken.c b/luatexdir/tex/textoken.c
 --- a/luatexdir/tex/textoken.c	2026-11-05 17:30:41.075147426 +0900
-+++ b/luatexdir/tex/textoken.c	2026-11-05 18:11:04.633506951 +0900
++++ b/luatexdir/tex/textoken.c	2026-11-05 20:47:31.549943013 +0900
 @@ -165,15 +165,16 @@
          p = fix_mem_end;
      } else {
@@ -1213,7 +1325,7 @@ diff -ruN a/luatexdir/tex/textoken.c b/luatexdir/tex/textoken.c
              if (iname <= 20) {
                  if (pseudo_input()) {
                      /*tex Not end of file; set |ilimit|. */
-+                    input_clock_line(-1, 0, 0);
++                    input_clock_pseudo_line(0);
                      firm_up_the_line();
                      line_catcode_table = DEFAULT_CAT_TABLE;
                      if ((iname == 19) && (pseudo_lines(pseudo_files) == null))
@@ -1221,7 +1333,7 @@ diff -ruN a/luatexdir/tex/textoken.c b/luatexdir/tex/textoken.c
                              break;
                          case 1:
                              /*tex string */
-+                            input_clock_line(-1, 0, 0);
++                            input_clock_pseudo_line(1);
                              firm_up_the_line();
                              line_catcode_table = (short) luacstring_cattable();
                              line_partial = (signed char) luacstring_partial();

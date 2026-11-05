@@ -19,10 +19,12 @@
 # - big100: 100 sections with OpenType text and math fonts (fontspec,
 #   unicode-math), babel, microtype, TikZ, tables, and Lua code in
 #   pre_linebreak_filter collecting the words of every paragraph in a
-#   growing table: 402 pages.
+#   growing table: 402 pages;
+# - clock: errors, \show, \scantokens, tex.print and \read (for the input
+#   clock).
 # Prints a line for each walk; exits 1 if one differs.
 set -e
-if [ $# -lt 3 ]; then sed -n '2,23s/^# \{0,1\}//p' "$0"; exit 2; fi
+if [ $# -lt 3 ]; then sed -n '2,25s/^# \{0,1\}//p' "$0"; exit 2; fi
 T=$(cd "$(dirname "$0")" && pwd)
 L=$(cd "$1" && pwd); K=$(cd "$2" && pwd); mkdir -p "$3"; W=$(cd "$3" && pwd); stress=$4
 E=$K/luatex
@@ -82,6 +84,7 @@ walk() {
 walk "hello 1000/20" hello "dvi log stdout" RETCON_STEPS=1000 RETCON_WALKS=20
 walk "hello 200/40" hello "dvi log stdout" RETCON_STEPS=200 RETCON_WALKS=40
 walk "long 2000/15" long "dvi log" RETCON_STEPS=2000 RETCON_WALKS=15
+walk "clock 100/30" clock "dvi log" RETCON_STEPS=100 RETCON_WALKS=30
 walk "big100 20000/20" big100 dvi RETCON_STEPS=20000 RETCON_WALKS=20
 
 # the first pass, summing the times of the steps (not the replays)
