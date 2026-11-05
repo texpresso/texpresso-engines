@@ -967,7 +967,7 @@ diff -ruN a/luatexdir/tex/inputstack.h b/luatexdir/tex/inputstack.h
  (|state|,~|index|,~|start|,~|loc|,~|limit|,~|name|),
 diff -ruN a/luatexdir/tex/mainbody.c b/luatexdir/tex/mainbody.c
 --- a/luatexdir/tex/mainbody.c	2026-11-05 17:30:41.074221588 +0900
-+++ b/luatexdir/tex/mainbody.c	2026-11-05 17:34:22.380598515 +0900
++++ b/luatexdir/tex/mainbody.c	2026-11-06 08:12:43.869728308 +0900
 @@ -617,6 +617,7 @@
      int callback_id;
      callback_id = callback_defined(stop_run_callback);
@@ -976,6 +976,19 @@ diff -ruN a/luatexdir/tex/mainbody.c b/luatexdir/tex/mainbody.c
      if (tracing_stats_par > 0) {
          if (callback_id == 0) {
              /*tex
+@@ -697,8 +698,10 @@
+     if (callback_id > 0) {
+         run_callback(callback_id, "->");
+     }
+-    free_text_codes();
+-    free_math_codes();
++    /*tex
++        The codes are kept: the input clock answers the queries of the catcodes
++        after the end (|input_clock_catcode|), and the process does not end.
++    */
+ }
+ 
+ /*tex
 diff -ruN a/luatexdir/tex/maincontrol.c b/luatexdir/tex/maincontrol.c
 --- a/luatexdir/tex/maincontrol.c	2026-11-05 17:30:49.934397867 +0900
 +++ b/luatexdir/tex/maincontrol.c	2026-11-05 20:44:31.613386087 +0900
