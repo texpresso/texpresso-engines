@@ -18,9 +18,14 @@ jobs=${JOBS:-$(nproc)}
 # the headers of the build
 rm -rf "$O/build"; mkdir -p "$O/build" "$O/lib" "$O/obj"
 (cd "$B" && find . -name '*.h' | cpio -pdmL --quiet "$O/build")
+# zconf.h made by configure tests HAVE_UNISTD_H and HAVE_STDARG_H, which
+# only the flags of zlib's own build give (natively, _LARGEFILE64_SOURCE
+# implies unistd.h): set as configure may, the same for zlib and for the
+# kernel, which include it both (z_off_t)
 find "$O/build" -name '*.h' -exec sed -i -E \
   -e 's/define (ZZIP_)?SIZEOF_LONG 8$/define \1SIZEOF_LONG 4/' \
-  -e 's/define SIZEOF_VOID_P 8$/define SIZEOF_VOID_P 4/' {} +
+  -e 's/define SIZEOF_VOID_P 8$/define SIZEOF_VOID_P 4/' \
+  -e 's/^#if (HAVE_UNISTD_H|HAVE_STDARG_H)-0 /#if 1 /' {} +
 
 # lib NAME SOURCE_DIR PREFIX FLAGS: the members of the native archive
 # lib/NAME.a (PREFIX stripped), from SOURCE_DIR
