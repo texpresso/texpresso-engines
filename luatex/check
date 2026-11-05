@@ -40,6 +40,13 @@ if [ ! -f "$F" ]; then
 fi
 failed=0
 
+# A first run fills the caches of TeX Live (luaotfload's font names
+# database), whose creation would otherwise show in the log of the first
+# reference run only
+d=$W/warmup; rm -rf "$d"; mkdir -p "$d"; cp "$T/docs/hello.tex" "$d/"
+(cd "$d" && KERNEL_START=100000 KERNEL_WALKS=0 KERNEL_HASH=0 "$E" --fmt="$F" --output-format=dvi \
+   -progname=lualatex -interaction=nonstopmode hello.tex > stdout.txt 2>&1) || true
+
 # run DIR DOC VAR=VALUE...: DOC typeset in WORK_DIR/DIR
 run() {
   d=$W/$1 doc=$2; shift 2
