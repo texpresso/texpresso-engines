@@ -1,7 +1,36 @@
 diff -ruN a/luatexdir/dvi/dvigen.c b/luatexdir/dvi/dvigen.c
 --- a/luatexdir/dvi/dvigen.c	2026-11-05 17:30:41.054306530 +0900
-+++ b/luatexdir/dvi/dvigen.c	2026-11-05 17:34:22.380424186 +0900
-@@ -885,6 +885,42 @@
++++ b/luatexdir/dvi/dvigen.c	2026-11-05 22:13:58.953242991 +0900
+@@ -862,6 +862,28 @@
+ 
+ /*tex
+ 
++The end of a page is written at once, and flushed, for the drivers that show
++the pages as they come (TeXpresso): the bytes still in the buffer are
++written, and the buffer starts again, empty, at the current position. The
++bytes are the same: |movement| never goes back before the page, its stacks
++being pruned at the end of each box shipped out.
++
++*/
++
++static void dvi_flush_page(void)
++{
++    if (dvi_limit == half_buf)
++        write_dvi(half_buf, dvi_buf_size - 1);
++    write_dvi(0, dvi_ptr - 1);
++    dvi_offset = dvi_offset + dvi_ptr;
++    dvi_gone = dvi_offset;
++    dvi_ptr = 0;
++    dvi_limit = dvi_buf_size;
++    fflush(static_pdf->file);
++}
++
++/*tex
++
+ The |dvi_four| procedure outputs four bytes in two's complement notation, without
+ risking arithmetic overflow.
+ 
+@@ -885,6 +907,42 @@
  
  /*tex
  
@@ -44,7 +73,7 @@ diff -ruN a/luatexdir/dvi/dvigen.c b/luatexdir/dvi/dvigen.c
  A mild optimization of the output is performed by the |dvi_pop| routine, which
  issues a |pop| unless it is possible to cancel a `|push| |pop|' pair. The
  parameter to |dvi_pop| is the byte address following the old |push| that matches
-@@ -1478,6 +1514,7 @@
+@@ -1478,6 +1536,7 @@
      ensure_output_state(pdf, ST_HEADER_WRITTEN);
      /*tex Initialize variables as |ship_out| begins */
      page_loc = dvi_offset + dvi_ptr;
@@ -52,6 +81,14 @@ diff -ruN a/luatexdir/dvi/dvigen.c b/luatexdir/dvi/dvigen.c
      dvi_out(bop);
      for (k = 0; k <= 9; k++)
          dvi_four(count(k));
+@@ -1507,6 +1566,7 @@
+       jump_out();
+     }
+     dvi_out(eop);
++    dvi_flush_page();
+ }
+ 
+ /*tex
 diff -ruN a/luatexdir/dvi/dvigen.h b/luatexdir/dvi/dvigen.h
 --- a/luatexdir/dvi/dvigen.h	2026-11-05 17:30:41.054346681 +0900
 +++ b/luatexdir/dvi/dvigen.h	2026-11-05 17:34:22.380508598 +0900

@@ -53,7 +53,9 @@ it yet.
 - **The output.** In DVI mode, operations 250 before the glyphs give their
   tags, in runs: the format of TeXpresso's XDV (`dvi_glyph_tag` in
   `dvigen.c`). Other DVI readers do not know them: strip them first
-  (`tools/xdv-strip-tags`).
+  (`tools/xdv-strip-tags`). Each page is written and flushed at its
+  `eop` (`dvi_flush_page`), for the drivers that show the pages as they
+  come; the bytes are the same.
 
 - **The driver's queries and histories**, with the API of XeTeX's patch
   (`engine_retcon.c` in TeXpresso): the control sequences

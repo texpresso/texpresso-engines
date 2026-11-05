@@ -10,6 +10,46 @@ if [ -n "${WASM:-}" ]; then
   WASM=$(cd "$WASM" && pwd); cc=emcc
 else cc=gcc; fi
 tag=; [ -z "${TAGS:-}" ] || tag=$K/retcon_tag.o
+W=$B/texk/web2c
+# LIB=DIR: the compartment as a library for the driver of TeXpresso's app
+# (engine/src/rmain.c with RETCON_LUATEX), instead of the walk: DIR has
+# luatex-retcon.o (native; luatex-retcon.a for wasm), the compartment, its
+# entries and the runtime of the trail and the tags, whose symbols are local
+# but for the interface; the primitives as source (prims.c, prims.h), which
+# the driver compiles with its own replacements (kpathsea, the files of the
+# system); the headers in DIR/include, and the libraries of the outside in
+# DIR/libs, kpathsea aside. The driver provides the restorable I/O
+# (retcon_io_*) and the shims of kpse-io.c (kpse_io_*), on its own files.
+if [ -n "${LIB:-}" ]; then
+  [ -n "${TAGS:-}" ] || { echo "LIB needs TAGS=1"; exit 2; }
+  lib=$LIB; mkdir -p "$lib/include"
+  for r in retcon_trail retcon_tag; do $cc -std=gnu11 -O2 -g $TRAIL_CFLAGS -c "$C/runtime/$r.c" -o "$K/$r.o"; done
+  # the interface: the runtime's (retcon_trail.h), the main, the clock
+  api=$(grep -o 'retcon_trail_[a-z_]*' "$C/runtime/retcon_trail.h" | sort -u | paste -sd'|')
+  exports="^(luatex_main|retcon_trail_exit|$api|input_clock(_[a-z_]*)?|cur_tag|cur_ctx)\$"
+
+  if [ -n "${WASM:-}" ]; then
+    rm -f "$lib/luatex-retcon.a"
+    emar qcs "$lib/luatex-retcon.a" "$K"/obj/*.o "$K/entries.o" "$K/retcon_trail.o" "$K/retcon_tag.o"
+    emnm -g --defined-only "$lib/luatex-retcon.a" 2>/dev/null | awk 'NF == 3 {print $3}' |
+      grep -E "$exports" | sort -u > "$lib/exports.txt"
+    echo "$WASM/lib/libzzip.a $WASM/lib/libpng.a $WASM/lib/libpplib.a $WASM/lib/libz.a $WASM/lib/lib.a -sMALLOC=none" > "$lib/libs"
+  else
+    ld -r -o "$lib/all.o" "$K"/obj/*.o "$K/entries.o" "$K/retcon_trail.o" "$K/retcon_tag.o"
+    nm -g --defined-only "$lib/all.o" | awk 'NF == 3 {print $3}' | grep -E "$exports" > "$lib/exports.txt"
+    objcopy --keep-global-symbols="$lib/exports.txt" "$lib/all.o" "$lib/luatex-retcon.o"
+    rm "$lib/all.o"
+    echo "$B/libs/zziplib/libzzip.a $B/libs/libpng/libpng.a $B/libs/pplib/libpplib.a $B/libs/zlib/libz.a $W/lib/lib.a -lm -ldl" > "$lib/libs"
+  fi
+  cp "$K/prims.c" "$K/prims.h" "$lib/"
+  # kpathsea's headers, for the shims of the driver (kpse_def_inst)
+  mkdir -p "$lib/include/kpathsea"
+  kb=$B; [ -z "${WASM:-}" ] || kb=$WASM/build
+  cp "$B"/../source/texk/kpathsea/*.h "$kb"/texk/kpathsea/c-auto.h "$kb"/texk/kpathsea/paths.h "$lib/include/kpathsea/"
+  cp "$K/compartment.h" "$C/runtime/retcon_trail.h" "$C/runtime/retcon_io.h" "$T/retcon_clock.h" "$lib/include/"
+  echo "Compartment library: $lib ($(wc -l < "$lib/exports.txt") symbols exported)"
+  exit 0
+fi
 for r in retcon_trail retcon_io ${TAGS:+retcon_tag}; do $cc -std=gnu11 -O2 -g $TRAIL_CFLAGS -c "$C/runtime/$r.c" -o "$K/$r.o"; done
 $cc -std=gnu11 -O2 -Wall $TRAIL_CFLAGS -I "$C/runtime" -c "$T/walk.c" -o "$K/walk.o"
 $cc -std=gnu11 -O2 -Wall -I "$C/runtime" -c "$T/kpse-io.c" -o "$K/kpse-io.o"

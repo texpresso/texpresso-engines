@@ -33,13 +33,17 @@
 # at run time traces it for tools/luatex/clock-check. With TAGS=1 (implies
 # CLOCK=1), the tags of commode carry the places along the tokens
 # (luatex.tags), and TAG_CHECK=1 checks them.
+# With LIB=DIR (and TAGS=1), a library for the app of TeXpresso instead of the
+# walk (see relink), without its stdio and kpathsea, which the driver gives.
 # With PATCH_ONLY=1, only the patches, applied verbosely (tools/luatex/import);
 # with CLOCK=1 or TAGS=1 too, the clock patch.
 set -e
-if [ $# -ne 2 ]; then sed -n '2,31s/^# \{0,1\}//p' "$0"; exit 2; fi
+if [ $# -ne 2 ]; then sed -n '2,33s/^# \{0,1\}//p' "$0"; exit 2; fi
 T=$(cd "$(dirname "$0")" && pwd); C=$(cd "$T/../.." && pwd)
 L=$(cd "$1" && pwd); B=$L/build
 mkdir -p "$2"; K=$(cd "$2" && pwd)
+# (LIB, for relink: from here, which the build leaves)
+[ -z "${LIB:-}" ] || { mkdir -p "$LIB"; LIB=$(cd "$LIB" && pwd); export LIB; }
 rm -rf "$K/src" "$K/obj" "$K/patched" "$K/compile.txt"; mkdir -p "$K/src" "$K/obj" "$K/patched"
 cp -r "$L/source/libs/lua53/lua53-src/src" "$K/patched/lua53"
 cp "$L/source/texk/web2c/luatexdir/tex/maincontrol.c" "$L/source/texk/web2c/luatexdir/lua/luastuff.c" \
