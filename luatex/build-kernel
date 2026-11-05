@@ -27,8 +27,9 @@
 # wasm32-emscripten), against the headers and the outside libraries of
 # tools/luatex/build-wasm-libs in DIR; OUT_DIR/luatex runs it with node.
 # Its automatic variables are zeroed (KERNEL_INIT= to keep them as they are).
+# With PATCH_ONLY=1, only the patches, applied verbosely (tools/luatex/import).
 set -e
-if [ $# -ne 2 ]; then sed -n '2,30s/^# \{0,1\}//p' "$0"; exit 2; fi
+if [ $# -ne 2 ]; then sed -n '2,31s/^# \{0,1\}//p' "$0"; exit 2; fi
 T=$(cd "$(dirname "$0")" && pwd); C=$(cd "$T/../.." && pwd)
 L=$(cd "$1" && pwd); B=$L/build
 mkdir -p "$2"; K=$(cd "$2" && pwd)
@@ -36,6 +37,16 @@ rm -rf "$K/src" "$K/obj" "$K/patched"; mkdir -p "$K/src" "$K/obj" "$K/patched"
 cp -r "$L/source/libs/lua53/lua53-src/src" "$K/patched/lua53"
 cp "$L/source/texk/web2c/luatexdir/tex/maincontrol.c" "$L/source/texk/web2c/luatexdir/lua/luastuff.c" \
   "$L/source/texk/web2c/luatexdir/luapeg/lpeg.c" "$K/patched/"
+# PATCH_ONLY=1: the patches applied verbosely (offsets, fuzz, rejects in
+# OUT_DIR/patched), each even if the other fails, and nothing more
+if [ -n "${PATCH_ONLY:-}" ]; then
+  rc=0
+  for p in lua53 luatexdir; do
+    echo "== $p.patch"
+    (cd "$K/patched" && patch -p1 --no-backup-if-mismatch < "$T/$p.patch") || rc=1
+  done
+  exit $rc
+fi
 (cd "$K/patched" && patch -s -p1 < "$T/lua53.patch" && patch -s -p1 < "$T/luatexdir.patch")
 (cd "$C" && dune build bin/boundary_main.exe)
 WALK=1 PATCHED=$K/patched python3 "$T/boundary-args.py" "$B" > "$K/args.txt"

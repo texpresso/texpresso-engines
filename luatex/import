@@ -1,0 +1,217 @@
+#!/bin/sh
+# Import a LuaTeX release: from its source archive to backtrackable
+# kernels, native and wasm32, checked (doc/luatex-import.md).
+#
+#   tools/luatex/import SOURCE OUT_DIR
+#
+# SOURCE is a version (1.27.11), fetched from TeX Live's LuaTeX repository
+# (LUATEX_GIT, its GitLab API), a source archive of it (the source/ folder
+# of a version: luatex-VERSION-COMMIT-source/source/...) or a source tree;
+# build.sh, not in the archives, comes from the commit of the archive. A
+# tree is built in place, unless it has build/compile_commands.json already.
+# The stages, in this order:
+#   upstream    extracted in OUT_DIR/upstream, built as upstream does
+#               (build.sh --nojit --nostrip --parallel), the units of the
+#               kernel built again under bear: build/compile_commands.json
+#   patches     lua53.patch and luatexdir.patch on a copy of their files,
+#               verbosely: offsets, fuzz and rejects (OUT_DIR/native/patched)
+#   native      build-kernel: commode with luatex.trail, compiled, linked
+#   check       tools/luatex/check on it (random walks against a run
+#               without checkpoint, times of big100)
+#   wasm-libs   build-wasm-libs: the outside libraries for wasm32
+#   wasm        build-kernel for wasm32
+#   check-wasm  tools/luatex/check on it
+#   compare     the DVIs of the documents of the checks by the unmodified
+#               LuaTeX, the native and the wasm kernels: all identical
+# A stage done leaves a stamp in OUT_DIR/stamps and is skipped the next
+# time; running a stage again removes the stamps of the stages after it.
+# Variables:
+#   STAGES      the stages to consider (default: all of them)
+#   FORCE       stages run again although done ("all": every one)
+#   NO_WASM=1   without the wasm stages (also without emcc)
+#   STRESS=1    the stress walks of the checks too (15 minutes more each)
+#   PREVIOUS    OUT_DIR of an earlier import: the boundary reports compared
+#   TRAIL_CFLAGS, JOBS  given to build-kernel and build-wasm-libs
+# Logs in OUT_DIR/logs/STAGE.log, a summary in OUT_DIR/summary.txt. Stops
+# at the first stage that fails, with the end of its log.
+set -e
+if [ $# -ne 2 ]; then sed -n '2,39s/^# \{0,1\}//p' "$0"; exit 2; fi
+T=$(cd "$(dirname "$0")" && pwd); C=$(cd "$T/../.." && pwd)
+SOURCE=$1
+mkdir -p "$2"; O=$(cd "$2" && pwd)
+LUATEX_GIT=${LUATEX_GIT:-https://gitlab.lisn.upsaclay.fr/api/v4/projects/texlive%2Fluatex}
+mkdir -p "$O/logs" "$O/stamps"
+ALL="upstream patches native check wasm-libs wasm check-wasm compare"
+STAGES=${STAGES:-$ALL}
+[ "${FORCE:-}" != all ] || FORCE=$ALL
+if [ -z "${NO_WASM:-}" ] && ! command -v emcc > /dev/null; then
+  echo "no emcc: without the wasm stages"; NO_WASM=1
+fi
+command -v dune > /dev/null || eval "$(opam env)"
+
+# The source tree: the archive extracted once, or the tree given
+if [ -d "$SOURCE" ]; then U=$(cd "$SOURCE" && pwd); else U=$O/upstream; fi
+B=$U/build
+SUMMARY=$O/summary.txt
+
+has() { case " $1 " in *" $2 "*) return 0 ;; esac; return 1; }
+# The stamps of the stages after $1
+later() { echo "$ALL" | tr ' ' '\n' | sed -n "/^$1\$/,\$p" | tail -n +2; }
+
+# stage NAME: runs stage_NAME unless done or not asked, logging it
+stage() {
+  name=$1
+  has "$STAGES" "$name" || return 0
+  case $name in wasm*|check-wasm) [ -z "${NO_WASM:-}" ] || { echo "-- $name: skipped (NO_WASM)"; return 0; } ;; esac
+  if [ -f "$O/stamps/$name" ] && ! has "${FORCE:-}" "$name"; then
+    echo "-- $name: done ($(cat "$O/stamps/$name"))"; return 0
+  fi
+  for s in $(later "$name"); do rm -f "$O/stamps/$s"; done
+  echo "== $name"
+  start=$(date +%s)
+  # (not in an if: set -e would not apply inside)
+  set +e
+  (set -e; "stage_$(echo "$name" | tr - _)") > "$O/logs/$name.log" 2>&1
+  rc=$?
+  set -e
+  if [ $rc -eq 0 ]; then
+    echo "$(date '+%F %T'), $(( $(date +%s) - start )) s" > "$O/stamps/$name"
+    sed -n 's/^summary: /   /p' "$O/logs/$name.log"
+  else
+    echo "FAILED: $name, the end of $O/logs/$name.log:"
+    grep -v '^summary: ' "$O/logs/$name.log" | tail -25 | sed 's/^/   /'
+    summarize; exit 1
+  fi
+}
+
+stage_upstream() {
+  if [ ! -d "$SOURCE" ]; then
+    archive=$SOURCE
+    if echo "$SOURCE" | grep -qE '^[0-9]+(\.[0-9]+)+$'; then
+      archive=$O/luatex-$SOURCE-source.tar.gz
+      curl -sSfL -m 900 -o "$archive" "$LUATEX_GIT/repository/archive.tar.gz?sha=$SOURCE&path=source"
+    fi
+    top=$(tar tf "$archive" | head -1); top=${top%%/*}
+    rm -rf "$U"; mkdir -p "$U"
+    tar xf "$archive" -C "$U" --strip-components=1
+    # build.sh from the commit of the archive (luatex-VERSION-COMMIT-source)
+    if [ ! -f "$U/build.sh" ]; then
+      commit=$(echo "$top" | sed -nE 's/^luatex-.*-([0-9a-f]{40})-source$/\1/p')
+      [ -n "$commit" ] || { echo "$top: no commit in the name of the archive, for build.sh"; return 1; }
+      curl -sSfL -m 120 -o "$U/build.sh" "$LUATEX_GIT/repository/files/build.sh/raw?ref=$commit"
+    fi
+  fi
+  [ -f "$U/build.sh" ] || { echo "$U: no build.sh, not a LuaTeX source tree"; return 1; }
+  if [ -f "$B/compile_commands.json" ] && ! has "${FORCE:-}" upstream; then
+    echo "summary: built already ($B/compile_commands.json)"; return 0
+  fi
+  (cd "$U" && chmod +x build.sh && ./build.sh --nojit --nostrip --parallel)
+  [ -x "$B/texk/web2c/luatex" ] || { echo "no $B/texk/web2c/luatex"; return 1; }
+  # The units of the kernel compiled again under bear: Lua 5.3, web2c's
+  # luatex (luatexdir, mplib, unilib...) and its lib
+  cd "$B"
+  find texk/web2c -name '*.o' | grep -v '/kpathsea/' | xargs rm -f
+  find libs/lua53 \( -name '*.o' -o -name '*.lo' \) | xargs rm -f
+  rm -f libs/lua53/libtexlua53.la libs/lua53/.libs/libtexlua53.a texk/web2c/lib/lib.a
+  (cd libs/lua53 && bear --output "$B/cc-lua53.json" -- make -j"${JOBS:-$(nproc)}")
+  (cd texk/web2c && bear --output "$B/cc-web2c.json" -- make -j"${JOBS:-$(nproc)}" luatex)
+  # (lib.a only: libp.a has the same units, for pTeX)
+  (cd texk/web2c/lib && bear --output "$B/cc-lib.json" -- make lib.a)
+  python3 - "$B" <<'EOF'
+import json, os, sys
+b = sys.argv[1]
+cc = sum((json.load(open(f'{b}/cc-{n}.json')) for n in ('lua53', 'web2c', 'lib')), [])
+files = [os.path.normpath(os.path.join(c['directory'], c['file'])) for c in cc]
+twice = sorted({f for f in files if files.count(f) > 1})
+if twice:
+    sys.exit('compiled twice, with different flags maybe: ' + ' '.join(twice))
+json.dump(cc, open(f'{b}/compile_commands.json', 'w'), indent=1)
+print(f'summary: {len(cc)} compile commands')
+EOF
+  echo "summary: $("$B/texk/web2c/luatex" --version | head -1)"
+}
+
+stage_patches() {
+  rc=0
+  PATCH_ONLY=1 "$T/build-kernel" "$U" "$O/native" || rc=1
+  echo "summary: $(grep -c '^Hunk .* succeeded' "$O/logs/patches.log" || true) hunks moved" \
+    "($(grep -c 'with fuzz' "$O/logs/patches.log" || true) with fuzz)," \
+    "$(grep -c '^Hunk .* FAILED' "$O/logs/patches.log" || true) failed"
+  [ $rc -eq 0 ] || echo "rejects: $(cd "$O/native/patched" && find . -name '*.rej' | tr '\n' ' ')"
+  return $rc
+}
+
+# build TARGET_DIR [WASM_DIR]: build-kernel, then what it says
+build() {
+  k=$1
+  WASM=${2:-} "$T/build-kernel" "$U" "$k" || {
+    [ ! -s "$k/warnings.txt" ] || { echo "boundary: the end of $k/warnings.txt:"; tail -5 "$k/warnings.txt"; }
+    return 1; }
+  [ -x "$k/luatex" ] || { echo "no $k/luatex"; return 1; }
+  errors=$(grep -c 'error' "$k/compile.txt" || true)
+  [ "$errors" -eq 0 ] || { echo "compile errors, see $k/compile.txt"; return 1; }
+  echo "summary: $(head -1 "$k/report.txt")"
+  echo "summary: $(grep -c . "$k/warnings.txt" || true) lines of warnings ($k/warnings.txt)"
+}
+stage_native() { build "$O/native"; }
+stage_wasm_libs() { "$T/build-wasm-libs" "$U" "$O/wasm-libs"; }
+stage_wasm() { build "$O/wasm" "$O/wasm-libs"; }
+
+# check KERNEL WORK [WASM]
+check() {
+  rc=0
+  # the runs without checkpoint are the kernel's: made again
+  rm -rf "$2"/ref-*
+  WASM=${3:-} "$T/check" "$U" "$1" "$2" ${STRESS:+stress} || rc=1
+  echo "summary: $(grep -c '^FAIL' "$O/logs/$4.log" || true) walks failed of $(grep -c 'walk\|FAIL' "$O/logs/$4.log" || true)"
+  return $rc
+}
+stage_check() { check "$O/native" "$O/check-native" "" check; }
+stage_check_wasm() { check "$O/wasm" "$O/check-wasm" 1 check-wasm; }
+
+# The unmodified LuaTeX on the documents of the checks, with the format
+# of the native check, compared with the runs without checkpoint of the
+# checks (ref-DOC)
+stage_compare() {
+  . "$T/texlive-env.sh"
+  F=$O/check-native/fmt/lualatex.fmt
+  [ -f "$F" ] || { echo "no $F: run the check stage first"; return 1; }
+  rc=0 same=0 all=0
+  for doc in hello long big100; do
+    d=$O/compare/$doc; rm -rf "$d"; mkdir -p "$d"; cp "$T/docs/$doc.tex" "$d/"
+    (cd "$d" && "$B/texk/web2c/luatex" --fmt="$F" --output-format=dvi -progname=lualatex \
+       -interaction=nonstopmode "$doc.tex" > stdout.txt 2>&1) || true
+    for k in native wasm; do
+      r=$O/check-$k/ref-$doc/$doc.dvi
+      [ -f "$r" ] || continue
+      all=$((all + 1))
+      if cmp -s "$d/$doc.dvi" "$r"; then same=$((same + 1)); echo "$doc: $k identical"
+      else rc=1; echo "$doc: $k DIFFERS ($d/$doc.dvi, $r)"; fi
+    done
+  done
+  echo "summary: $same of $all DVIs identical to the unmodified LuaTeX"
+  return $rc
+}
+
+summarize() {
+  {
+    echo "LuaTeX import of $SOURCE, $(date '+%F %T')"
+    echo "commode $(git -C "$C" describe --always --dirty 2>/dev/null)"
+    for s in $ALL; do
+      [ -f "$O/logs/$s.log" ] || continue
+      if [ -f "$O/stamps/$s" ]; then echo "$s: done"; else echo "$s: NOT DONE"; fi
+      sed -n 's/^summary: /  /p' "$O/logs/$s.log"
+    done
+    for k in native wasm; do
+      [ -f "$O/$k/report.txt" ] || continue
+      echo; echo "boundary report, $k:"
+      if [ -n "${PREVIOUS:-}" ] && [ -f "$PREVIOUS/$k/report.txt" ]; then
+        python3 "$T/report-diff.py" "$O/$k/report.txt" "$PREVIOUS/$k/report.txt"
+      else python3 "$T/report-diff.py" "$O/$k/report.txt"; fi
+    done
+  } > "$SUMMARY"
+}
+
+for s in $ALL; do stage "$s"; done
+summarize
+echo "summary: $SUMMARY"
