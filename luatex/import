@@ -1,6 +1,6 @@
 #!/bin/sh
 # Import a LuaTeX release: from its source archive to backtrackable
-# kernels, native and wasm32, checked (doc/luatex-import.md).
+# compartments, native and wasm32, checked (doc/luatex-import.md).
 #
 #   tools/luatex/import SOURCE OUT_DIR
 #
@@ -12,17 +12,17 @@
 # The stages, in this order:
 #   upstream    extracted in OUT_DIR/upstream, built as upstream does
 #               (build.sh --nojit --nostrip --parallel), the units of the
-#               kernel built again under bear: build/compile_commands.json
+#               compartment built again under bear: build/compile_commands.json
 #   patches     lua53.patch and luatexdir.patch on a copy of their files,
 #               verbosely: offsets, fuzz and rejects (OUT_DIR/native/patched)
-#   native      build-kernel: commode with luatex.trail, compiled, linked
+#   native      build-retcon: commode with luatex.trail, compiled, linked
 #   check       tools/luatex/check on it (random walks against a run
 #               without checkpoint, times of big100)
 #   wasm-libs   build-wasm-libs: the outside libraries for wasm32
-#   wasm        build-kernel for wasm32
+#   wasm        build-retcon for wasm32
 #   check-wasm  tools/luatex/check on it
 #   compare     the DVIs of the documents of the checks by the unmodified
-#               LuaTeX, the native and the wasm kernels: all identical
+#               LuaTeX, the native and the wasm compartments: all identical
 # A stage done leaves a stamp in OUT_DIR/stamps and is skipped the next
 # time; running a stage again removes the stamps of the stages after it.
 # Variables:
@@ -31,7 +31,7 @@
 #   NO_WASM=1   without the wasm stages (also without emcc)
 #   STRESS=1    the stress walks of the checks too (15 minutes more each)
 #   PREVIOUS    OUT_DIR of an earlier import: the boundary reports compared
-#   TRAIL_CFLAGS, JOBS  given to build-kernel and build-wasm-libs
+#   TRAIL_CFLAGS, JOBS  given to build-retcon and build-wasm-libs
 # Logs in OUT_DIR/logs/STAGE.log, a summary in OUT_DIR/summary.txt. Stops
 # at the first stage that fails, with the end of its log.
 set -e
@@ -107,7 +107,7 @@ stage_upstream() {
   fi
   (cd "$U" && chmod +x build.sh && ./build.sh --nojit --nostrip --parallel)
   [ -x "$B/texk/web2c/luatex" ] || { echo "no $B/texk/web2c/luatex"; return 1; }
-  # The units of the kernel compiled again under bear: Lua 5.3, web2c's
+  # The units of the compartment compiled again under bear: Lua 5.3, web2c's
   # luatex (luatexdir, mplib, unilib...) and its lib
   cd "$B"
   find texk/web2c -name '*.o' | grep -v '/kpathsea/' | xargs rm -f
@@ -133,7 +133,7 @@ EOF
 
 stage_patches() {
   rc=0
-  PATCH_ONLY=1 "$T/build-kernel" "$U" "$O/native" || rc=1
+  PATCH_ONLY=1 "$T/build-retcon" "$U" "$O/native" || rc=1
   echo "summary: $(grep -c '^Hunk .* succeeded' "$O/logs/patches.log" || true) hunks moved" \
     "($(grep -c 'with fuzz' "$O/logs/patches.log" || true) with fuzz)," \
     "$(grep -c '^Hunk .* FAILED' "$O/logs/patches.log" || true) failed"
@@ -141,10 +141,10 @@ stage_patches() {
   return $rc
 }
 
-# build TARGET_DIR [WASM_DIR]: build-kernel, then what it says
+# build TARGET_DIR [WASM_DIR]: build-retcon, then what it says
 build() {
   k=$1
-  WASM=${2:-} "$T/build-kernel" "$U" "$k" || {
+  WASM=${2:-} "$T/build-retcon" "$U" "$k" || {
     [ ! -s "$k/warnings.txt" ] || { echo "boundary: the end of $k/warnings.txt:"; tail -5 "$k/warnings.txt"; }
     return 1; }
   [ -x "$k/luatex" ] || { echo "no $k/luatex"; return 1; }
@@ -157,10 +157,10 @@ stage_native() { build "$O/native"; }
 stage_wasm_libs() { "$T/build-wasm-libs" "$U" "$O/wasm-libs"; }
 stage_wasm() { build "$O/wasm" "$O/wasm-libs"; }
 
-# check KERNEL WORK [WASM]
+# check COMPARTMENT WORK [WASM]
 check() {
   rc=0
-  # the runs without checkpoint are the kernel's: made again
+  # the runs without checkpoint are the compartment's: made again
   rm -rf "$2"/ref-*
   WASM=${3:-} "$T/check" "$U" "$1" "$2" ${STRESS:+stress} || rc=1
   echo "summary: $(grep -c '^FAIL' "$O/logs/$4.log" || true) walks failed of $(grep -c 'walk\|FAIL' "$O/logs/$4.log" || true)"

@@ -1,6 +1,6 @@
-# Annotations of the LuaTeX kernel (Lua 5.3, luatexdir, mplib, unilib)
+# Annotations of the LuaTeX compartment (Lua 5.3, luatexdir, mplib, unilib)
 
-# the allocators of kpathsea, outside the kernel
+# the allocators of kpathsea, outside the compartment
 alias xmalloc malloc
 alias xcalloc calloc
 alias xrealloc realloc
@@ -23,7 +23,7 @@ alias gzdopen kpse_io_gzdopen
 alias gzclose kpse_io_gzclose
 
 # the output buffers of the zlib streams
-# (temporary, until zlib is in the kernel)
+# (temporary, until zlib is in the compartment)
 alias inflate kpse_io_inflate
 alias deflate kpse_io_deflate
 

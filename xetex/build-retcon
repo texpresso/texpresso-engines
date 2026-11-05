@@ -1,33 +1,33 @@
 #!/bin/sh
 # Check the boundary analysis on TeXpresso's XeTeX engine: take the C files
-# of the engine (src/engine/engine/*.c) as the kernel, used by dvipdfmx and
-# the driver, write it with renamed primitives, check that the kernel
+# of the engine (src/engine/engine/*.c) as the compartment, used by dvipdfmx and
+# the driver, write it with renamed primitives, check that the compartment
 # objects only depend on the primitives, link them with the default
-# primitives, the driver compiled against the interface of the kernel and
+# primitives, the driver compiled against the interface of the compartment and
 # the other objects of the reference build, and compare typeset outputs
 # with the reference engine.
 #
 # The driver (src/engine/main) is compiled from copies, changed to reach the
-# kernel only through its interface, kernel.h: main.c includes it instead
+# compartment only through its interface, compartment.h: main.c includes it instead
 # of the engine headers and calls the setters, texpresso_protocol.c
 # includes it instead of declaring xetex_tokens, and tectonic_bridge_core.h,
-# included by kernel.h, no longer declares in_initex_mode.
+# included by compartment.h, no longer declares in_initex_mode.
 #
-# With TRAIL=1, the kernel logs its mutations (polling the stop flag in
+# With TRAIL=1, the compartment logs its mutations (polling the stop flag in
 # main_control and get_next) and is resumable at the big_switch label of
 # main_control; its clock and the I/O of main.c, rewritten with commode
-# -io, go through the restorable I/O of the runtime (kernel_io.h), with a
-# fixed clock. The driver runs each document once in steps of KERNEL_STEPS
-# passes there (1000), taking a checkpoint after KERNEL_START steps (1,
-# which loads the format), recording the state of the kernel and of the
+# -io, go through the restorable I/O of the runtime (retcon_io.h), with a
+# fixed clock. The driver runs each document once in steps of RETCON_STEPS
+# passes there (1000), taking a checkpoint after RETCON_START steps (1,
+# which loads the format), recording the state of the compartment and of the
 # files after each step (hashes independent of addresses), then makes
-# KERNEL_WALKS (20) walks to random steps (seed KERNEL_SEED), each one
+# RETCON_WALKS (20) walks to random steps (seed RETCON_SEED), each one
 # backtracking to the last checkpoint before it, checking the state at
-# each step (unless KERNEL_HASH=0) and taking a checkpoint at the end;
+# each step (unless RETCON_HASH=0) and taking a checkpoint at the end;
 # then it runs to the end, and commits its files, compared with those of
-# the reference engine (KERNEL_WALKS=-1: the first run only, for timings). With KERNEL_TRAIL_DUMP=PREFIX, the hashes of the
-# blocks of the kernel are written at each step of the first run and at
-# the mismatches (PREFIX.first.STEP, PREFIX.walk.STEP); with KERNEL_STATS
+# the reference engine (RETCON_WALKS=-1: the first run only, for timings). With RETCON_TRAIL_DUMP=PREFIX, the hashes of the
+# blocks of the compartment are written at each step of the first run and at
+# the mismatches (PREFIX.first.STEP, PREFIX.walk.STEP); with RETCON_STATS
 # set, the statistics of the runtime before the end.
 # The annotations are tools/texpresso-xetex.trail, or TRAIL_ANNOTATIONS.
 #
@@ -35,31 +35,31 @@
 # tools/xetex-input-clock.patch by default (empty for none). ENGINE_DEFINES
 # (NAME=VALUE...) are defined for the preprocessing of the engine, like
 # INPUT_CLOCK_CALLS=0 (no stack of the macro calls). TRAIL_CFLAGS are
-# given to the compilation of the kernel and of the runtime, like
-# -DKERNEL_TRAIL_STATS (counts of the words logged, runtime/kernel_trail.c)
-# or -DKERNEL_TRAIL_ARENA_BITS=33 (a smaller arena, for valgrind).
+# given to the compilation of the compartment and of the runtime, like
+# -DRETCON_TRAIL_STATS (counts of the words logged, runtime/retcon_trail.c)
+# or -DRETCON_TRAIL_ARENA_BITS=33 (a smaller arena, for valgrind).
 #
-# With WASM=DIR, the kernel is built for wasm32 with Emscripten (commode
+# With WASM=DIR, the compartment is built for wasm32 with Emscripten (commode
 # -target wasm32-emscripten, against its headers), linked with the objects
 # of tools/wasm/build-texpresso in DIR, and run by node; the runtime is
-# then the allocator of the program (KERNEL_TRAIL_HEAP).
+# then the allocator of the program (RETCON_TRAIL_HEAP).
 #
-# With TAGS=1 (and TRAIL=1), the kernel carries tags (lib/trail/tag.ml),
+# With TAGS=1 (and TRAIL=1), the compartment carries tags (lib/trail/tag.ml),
 # annotated by tools/texpresso-xetex.tags or TAG_ANNOTATIONS: the place in
 # the input of each token; with TAG_CHECK=1, hashes of the values, checked
 # at each read (the counts are printed at the end of the runs).
 #
-# With LIB=DIR (and TRAIL=1 TAGS=1), the kernel is written as a library
+# With LIB=DIR (and TRAIL=1 TAGS=1), the compartment is written as a library
 # for the in-process engine of TeXpresso instead (see below), and nothing
-# is checked: tools/check-texpresso-kernel TEXPRESSO_DIR WORK_DIR x.
+# is checked: tools/check-texpresso-retcon TEXPRESSO_DIR WORK_DIR x.
 # With WASM=... too, the library is an archive for Emscripten, with the
 # link flags of the program in DIR/libs (as for the web app of TeXpresso).
 #
-#   tools/check-texpresso-kernel TEXPRESSO_DIR WORK_DIR DOC...
+#   tools/check-texpresso-retcon TEXPRESSO_DIR WORK_DIR DOC...
 #
 # TEXPRESSO_DIR must contain a built reference engine. The report, the
 # header of the primitives and their default implementation, and the
-# interface of the kernel are written to WORK_DIR/kernel.
+# interface of the compartment are written to WORK_DIR/compartment.
 
 set -e
 
@@ -75,17 +75,17 @@ shift 2
 boundary=${BOUNDARY:-$tools/../_build/default/bin/boundary_main.exe}
 src=$texpresso/src/engine
 ref=$texpresso/build
-k=$work/kernel
+k=$work/compartment
 rm -rf "$k"; mkdir -p "$k/src" "$k/obj" "$k/main"
 
-# the driver, changed to use the interface of the kernel
+# the driver, changed to use the interface of the compartment
 setters='in_initex_mode\|synctex_enabled\|synctex_texpresso_extension'
 sed '/^extern bool in_initex_mode;$/d' "$src/include/tectonic_bridge_core.h" \
   > "$k/main/tectonic_bridge_core.h"
-sed -e 's|^#include "../engine/xetex-xetexd.h"$|#include "kernel.h"|' \
-    -e "s/\\b\\($setters\\) = \\([a-z0-9]*\\);/kernel_set_\\1(\\2);/" \
+sed -e 's|^#include "../engine/xetex-xetexd.h"$|#include "compartment.h"|' \
+    -e "s/\\b\\($setters\\) = \\([a-z0-9]*\\);/compartment_set_\\1(\\2);/" \
   "$src/main/main.c" > "$k/main/main.c"
-sed 's|^extern int xetex_tokens;$|#include "kernel.h"|' \
+sed 's|^extern int xetex_tokens;$|#include "compartment.h"|' \
   "$src/main/texpresso_protocol.c" > "$k/main/texpresso_protocol.c"
 for f in "$src"/main/*.c; do
   [ -e "$k/main/$(basename "$f")" ] || cp "$f" "$k/main/"
@@ -107,58 +107,58 @@ if [ "${TRAIL:-0}" = 1 ]; then
   fi
   sed -i 's/tt_run_engine("texpresso.fmt", primary_document, build_date)/random_walk("texpresso.fmt", primary_document, build_date)/' \
     "$k/main/main.c"
-  sed -i 's|^#include "kernel.h"$|#include "kernel.h"\ntt_history_t random_walk(const char *, const char *, time_t);|' \
+  sed -i 's|^#include "compartment.h"$|#include "compartment.h"\ntt_history_t random_walk(const char *, const char *, time_t);|' \
     "$k/main/main.c"
   # the record of the dependencies of the format is read by the provider,
   # with the C library: it is opened with it (random_walk.c is not
   # rewritten by commode -io)
   sed -i -e 's|^  FILE \*tape = fopen(path, "rb");$|  FILE *tape = stdio_fopen(path, "rb");|' \
       -e 's|^  fclose(tape);$|  stdio_fclose(tape);|' \
-      -e 's|^#include "kernel.h"$|#include "kernel.h"\nFILE *stdio_fopen(const char *, const char *);\nint stdio_fclose(FILE *);|' \
+      -e 's|^#include "compartment.h"$|#include "compartment.h"\nFILE *stdio_fopen(const char *, const char *);\nint stdio_fclose(FILE *);|' \
     "$k/main/main.c"
   grep -q stdio_fclose "$k/main/main.c"
   cat > "$k/main/random_walk.c" <<'EOF2'
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
-#include "kernel.h"
-#include "kernel_trail.h"
-#include "kernel_io.h"
+#include "compartment.h"
+#include "retcon_trail.h"
+#include "retcon_io.h"
 
-/* A step is a call to the engine, which runs KERNEL_STEPS passes in its
+/* A step is a call to the engine, which runs RETCON_STEPS passes in its
    main loop at most. Run the document once, recording the hash of the
-   files after each step, backtrack to the start, then make KERNEL_WALKS
+   files after each step, backtrack to the start, then make RETCON_WALKS
    walks to random steps: each one backtracks to the last checkpoint
    before its target, runs to it, checks the state of the files and of
-   the kernel against the first run, and takes a checkpoint. Finally,
+   the compartment against the first run, and takes a checkpoint. Finally,
    run to the end, and commit the files written by this last run. */
 static long steps, total;
-static unsigned long long *file_hashes, *kernel_hashes;
-static int mismatches, kernel_mismatches, hashing = 1;
+static unsigned long long *file_hashes, *compartment_hashes;
+static int mismatches, compartment_mismatches, hashing = 1;
 
-/* KERNEL_TRAIL_DUMP=PREFIX: the hashes of the blocks of the kernel, at
+/* RETCON_TRAIL_DUMP=PREFIX: the hashes of the blocks of the compartment, at
    each step of the first run and at the mismatches, in PREFIX.WHAT.STEP */
 static void dump(const char *what, long at)
 {
-  const char *pre = getenv("KERNEL_TRAIL_DUMP");
+  const char *pre = getenv("RETCON_TRAIL_DUMP");
   if (!pre) return;
   char name[1024];
   snprintf(name, sizeof name, "%s.%s.%ld", pre, what, at);
   FILE *f = fopen(name, "w");
-  if (f) kernel_trail_dump(f), fclose(f);
+  if (f) retcon_trail_dump(f), fclose(f);
 }
 
 static tt_history_t step(const char *format, const char *input, time_t date, long at)
 {
   tt_history_t r = tt_run_engine(format, input, date);
-  if (hashing && at < total && kernel_io_hash() != file_hashes[at])
+  if (hashing && at < total && retcon_io_hash() != file_hashes[at])
   {
     fprintf(stderr, "walk: the files differ at step %ld\n", at);
-    if (getenv("KERNEL_DUMP")) kernel_io_dump(stderr);
+    if (getenv("RETCON_DUMP")) retcon_io_dump(stderr);
     mismatches++;
   }
-  if (hashing && at < total && kernel_trail_hash() != kernel_hashes[at] && kernel_mismatches++ < 5) {
-    fprintf(stderr, "walk: the kernel differs at step %ld\n", at);
+  if (hashing && at < total && retcon_trail_hash() != compartment_hashes[at] && compartment_mismatches++ < 5) {
+    fprintf(stderr, "walk: the compartment differs at step %ld\n", at);
     dump("walk", at);
   }
   return r;
@@ -169,82 +169,82 @@ int stdio_fclose(FILE *f) { return fclose(f); }
 
 tt_history_t random_walk(const char *format, const char *input, time_t date)
 {
-  const char *e = getenv("KERNEL_STEPS");
+  const char *e = getenv("RETCON_STEPS");
   steps = e ? atol(e) : 1000;
-  e = getenv("KERNEL_WALKS");
+  e = getenv("RETCON_WALKS");
   int walks = e ? atoi(e) : 20;
-  e = getenv("KERNEL_HASH");
+  e = getenv("RETCON_HASH");
   hashing = !e || atoi(e);
-  e = getenv("KERNEL_SEED");
+  e = getenv("RETCON_SEED");
   srand(e ? atoi(e) : 1);
   /* the first checkpoint, after the format is loaded */
-  e = getenv("KERNEL_START");
+  e = getenv("RETCON_START");
   long start = e ? atol(e) : 1;
   enum { MAX = 64 };
-  struct { kernel_checkpoint_t c; long at; } cps[MAX];
+  struct { retcon_checkpoint_t c; long at; } cps[MAX];
   int n = 0;
 
   struct timeval clock = { 1700000000, 0 };
-  kernel_io_set_clock(&clock);
-  kernel_trail_set_step_limit(steps);
+  retcon_io_set_clock(&clock);
+  retcon_trail_set_step_limit(steps);
   size_t cap = 0;
   tt_history_t r;
   do {
     if (total == start)
-      cps[n].c = kernel_trail_checkpoint(), cps[n++].at = start;
+      cps[n].c = retcon_trail_checkpoint(), cps[n++].at = start;
     if (total == cap) {
       cap = 2 * cap + 1024;
       file_hashes = realloc(file_hashes, cap * sizeof *file_hashes);
-      kernel_hashes = realloc(kernel_hashes, cap * sizeof *kernel_hashes);
+      compartment_hashes = realloc(compartment_hashes, cap * sizeof *compartment_hashes);
     }
     r = tt_run_engine(format, input, date);
-    file_hashes[total] = hashing ? kernel_io_hash() : 0;
-    if (getenv("KERNEL_DUMP")) fprintf(stderr, "first run, step %ld\n", total), kernel_io_dump(stderr);
-    kernel_hashes[total] = hashing ? kernel_trail_hash() : 0;
+    file_hashes[total] = hashing ? retcon_io_hash() : 0;
+    if (getenv("RETCON_DUMP")) fprintf(stderr, "first run, step %ld\n", total), retcon_io_dump(stderr);
+    compartment_hashes[total] = hashing ? retcon_trail_hash() : 0;
     dump("first", total++);
-  } while (kernel_trail_is_suspended());
+  } while (retcon_trail_is_suspended());
 
   /* the state after [at] steps is checked at index [at - 1] */
   if (n == 0) {
     fprintf(stderr, "walk: the document ends before step %ld\n", start);
     return r;
   }
-  /* KERNEL_WALKS=-1: the first run only, its checkpoint live to the end
+  /* RETCON_WALKS=-1: the first run only, its checkpoint live to the end
      (for the timings) */
   if (walks < 0) {
-    if (getenv("KERNEL_STATS")) kernel_trail_stats(stderr);
-    kernel_trail_release(cps[0].c);
+    if (getenv("RETCON_STATS")) retcon_trail_stats(stderr);
+    retcon_trail_release(cps[0].c);
     return r;
   }
   for (int w = 0; w < walks; w++) {
     long target = start + rand() % (total - start);
     while (cps[n - 1].at > target)
-      kernel_trail_release(cps[--n].c);
-    kernel_trail_backtrack(cps[n - 1].c);
+      retcon_trail_release(cps[--n].c);
+    retcon_trail_backtrack(cps[n - 1].c);
     for (long at = cps[n - 1].at; at < target; at++) {
       step(format, input, date, at);
-      if (!kernel_trail_is_suspended()) {
+      if (!retcon_trail_is_suspended()) {
         fprintf(stderr, "walk: the engine stopped at step %ld of %ld\n", at + 1, total);
         exit(3);
       }
     }
     if (n < MAX)
-      cps[n].c = kernel_trail_checkpoint(), cps[n++].at = target;
+      cps[n].c = retcon_trail_checkpoint(), cps[n++].at = target;
     fprintf(stderr, "walk %d: to step %ld, from step %ld\n", w, target, cps[n - 2].at);
   }
 
-  kernel_trail_backtrack(cps[n - 1].c);
+  retcon_trail_backtrack(cps[n - 1].c);
   long at = cps[n - 1].at;
   do r = step(format, input, date, at++);
-  while (kernel_trail_is_suspended());
+  while (retcon_trail_is_suspended());
   if (at != total) {
     fprintf(stderr, "walk: the last run took %ld steps, not %ld\n", at, total);
     mismatches++;
   }
-  if (getenv("KERNEL_STATS")) kernel_trail_stats(stderr);
-  kernel_trail_release(cps[0].c);
-  fprintf(stderr, "walk: %ld steps, %d walks, %d mismatches of the files, %d of the kernel\n",
-          total, walks, mismatches, kernel_mismatches);
+  if (getenv("RETCON_STATS")) retcon_trail_stats(stderr);
+  retcon_trail_release(cps[0].c);
+  fprintf(stderr, "walk: %ld steps, %d walks, %d mismatches of the files, %d of the compartment\n",
+          total, walks, mismatches, compartment_mismatches);
   if (mismatches)
     _exit(3);
   return r;
@@ -263,7 +263,7 @@ else
   includes=$(pkg-config --cflags-only-I $pkgs | sed 's/-I/-I /g')
   cc=gcc nm=nm system="-cc-system-dirs gcc" cflags=
 fi
-echo "Analyzing the kernel (report: $k/report.txt)"
+echo "Analyzing the compartment (report: $k/report.txt)"
 # Without __GNUC__, graphite2 leaves this macro undefined
 # the engine, with the patches of ENGINE_PATCH applied in order
 # (tools/xetex-input-clock.patch; empty for none), in a copy of src/engine
@@ -280,12 +280,12 @@ also=; case "$patch" in *xetex-input-clock.patch*)
 ( cd "$e" && "$boundary" $system -D '_gr2_tag_fn(a)=' $defines \
     -I include -I layout -I dpx -I "$texpresso/src/include" $includes \
     -report "$k/report.txt" -header "$k/prims.h" -defaults "$k/prims.c" \
-    -interface "$k/kernel.h" -interface-include "$k/main/tectonic_bridge_core.h" \
+    -interface "$k/compartment.h" -interface-include "$k/main/tectonic_bridge_core.h" \
     -out-dir "$k/src" $trail_flags $also \
     engine/*.c -outside dpx/*.c main/*.c 2> "$k/warnings.txt" )
 head -1 "$k/report.txt"; grep '^Primitive' "$k/report.txt"
 
-for h in prims kernel; do
+for h in prims compartment; do
   echo "#include \"$h.h\"" > "$k/check-$h.c"
   $cc -std=gnu11 -Wall -fsyntax-only $cflags -I "$k" -I "$k/main" -I "$src/include" $includes \
     "$k/check-$h.c"
@@ -298,8 +298,8 @@ runtime=
 if [ "${TRAIL:-0}" = 1 ]; then
   $cc -std=gnu11 -O2 -Wall $cflags $TRAIL_CFLAGS -I "$k" -I "$k/main" -I "$src/include" $includes \
     -c "$k/entries.c" -o "$k/obj/entries.o"
-  tag_runtime=; [ "${TAGS:-0}" = 1 ] && tag_runtime=kernel_tag
-  for r in kernel_trail kernel_io $tag_runtime; do
+  tag_runtime=; [ "${TAGS:-0}" = 1 ] && tag_runtime=retcon_tag
+  for r in retcon_trail retcon_io $tag_runtime; do
     $cc -std=gnu11 -O2 -Wall $TRAIL_CFLAGS -c "$tools/../runtime/$r.c" -o "$k/$r.o"
     runtime="$runtime $k/$r.o"
   done
@@ -318,53 +318,53 @@ for f in "$k"/main/*.c; do
 done
 ! grep -q 'xetexd\|^extern int xetex_tokens' "$k"/main/main.c "$k"/main/texpresso_protocol.c
 
-# undefined symbols of the kernel, besides the renamed primitives and the
+# undefined symbols of the compartment, besides the renamed primitives and the
 # symbols it defines
 $nm -u "$k"/obj/*.o | awk 'NF == 2 {print $2}' | sort -u > "$k/undefined.txt"
 $nm -g --defined-only "$k"/obj/*.o | awk 'NF == 3 {print $3}' | sort -u > "$k/defined.txt"
-others=$(comm -23 "$k/undefined.txt" "$k/defined.txt" | grep -v '^prim_\|^kernel_trail_\|^kernel_io_' || true)
-echo "Other undefined symbols of the kernel:" $others
+others=$(comm -23 "$k/undefined.txt" "$k/defined.txt" | grep -v '^prim_\|^retcon_trail_\|^retcon_io_' || true)
+echo "Other undefined symbols of the compartment:" $others
 
-# LIB=DIR: the kernel as a library for TeXpresso's in-process engine
-# (src/frontend/engine_kernel.c), instead of the driver and the check:
-# DIR/texpresso-kernel.o, one relocatable object of the kernel, its
+# LIB=DIR: the compartment as a library for TeXpresso's in-process engine
+# (src/frontend/engine_retcon.c), instead of the driver and the check:
+# DIR/texpresso-retcon.o, one relocatable object of the compartment, its
 # runtime and the objects of the outside it calls (dvipdfmx, the layout
-# engine), whose symbols are local but for the interface (the kernel,
+# engine), whose symbols are local but for the interface (the compartment,
 # the runtime, the input clock); its headers in DIR/include, and the
 # libraries it needs in DIR/libs. The driver provides the bridge
 # (ttstub_*, ttbc_*, _tt_abort) and links libcommon.a.
 if [ -n "${LIB:-}" ]; then
   [ "${TRAIL:-0}" = 1 ] && [ "${TAGS:-0}" = 1 ] || { echo "LIB needs TRAIL=1 TAGS=1"; exit 2; }
   mkdir -p "$LIB/include"; lib=$(cd "$LIB" && pwd)
-  exports='^(tt_run_engine|kernel_.*|input_clock(_.*)?|cur_tag|hi_mem_min|in_initex_mode|mem|pool_ptr|str_ptr|str_start|synctex_enabled|synctex_texpresso_extension|print_char|xetex_tokens)$'
+  exports='^(tt_run_engine|compartment_.*|retcon_.*|input_clock(_.*)?|cur_tag|hi_mem_min|in_initex_mode|mem|pool_ptr|str_ptr|str_start|synctex_enabled|synctex_texpresso_extension|print_char|xetex_tokens)$'
   if [ -n "${WASM:-}" ]; then
-    # wasm (WASM=DIR): an archive, DIR/texpresso-kernel.a (no relocatable
+    # wasm (WASM=DIR): an archive, DIR/texpresso-retcon.a (no relocatable
     # link hiding the other symbols there); the driver links it with the
     # flags of DIR/libs, the runtime being the allocator of the program;
     # with the shim of fontconfig (tools/wasm/shim.c)
-    rm -f "$lib/texpresso-kernel.a"
-    emar qcs "$lib/texpresso-kernel.a" "$k"/obj/*.o "$k/prims.o" $runtime \
+    rm -f "$lib/texpresso-retcon.a"
+    emar qcs "$lib/texpresso-retcon.a" "$k"/obj/*.o "$k/prims.o" $runtime \
       "$out"/obj/dpx/*.o "$out"/obj/layout/*.o "$out/obj/common/shim.o" \
       "$out/obj/engine/teckit-Engine.o" "$out/obj/engine/xetex-XeTeXOTMath.o"
-    emnm -g --defined-only "$lib/texpresso-kernel.a" 2>/dev/null | awk 'NF == 3 {print $3}' |
+    emnm -g --defined-only "$lib/texpresso-retcon.a" 2>/dev/null | awk 'NF == 3 {print $3}' |
       grep -E "$exports" | sort -u > "$lib/exports.txt"
   else
-    ld -r -o "$lib/kernel-all.o" "$k"/obj/*.o "$k/prims.o" $runtime \
+    ld -r -o "$lib/compartment-all.o" "$k"/obj/*.o "$k/prims.o" $runtime \
       "$ref"/dpx/*.o "$ref"/layout/*.o \
       "$ref/engine/teckit-Engine.o" "$ref/engine/xetex-XeTeXOTMath.o"
-    nm -g --defined-only "$lib/kernel-all.o" | awk 'NF == 3 {print $3}' |
+    nm -g --defined-only "$lib/compartment-all.o" | awk 'NF == 3 {print $3}' |
       grep -E "$exports" > "$lib/exports.txt"
-    objcopy --keep-global-symbols="$lib/exports.txt" "$lib/kernel-all.o" "$lib/texpresso-kernel.o"
-    rm "$lib/kernel-all.o"
+    objcopy --keep-global-symbols="$lib/exports.txt" "$lib/compartment-all.o" "$lib/texpresso-retcon.o"
+    rm "$lib/compartment-all.o"
   fi
-  cp "$k/kernel.h" "$k/main/tectonic_bridge_core.h" "$tools/../runtime/kernel_trail.h" \
-    "$tools/../runtime/kernel_io.h" "$src/include/tectonic_bridge_core_generated.h" \
+  cp "$k/compartment.h" "$k/main/tectonic_bridge_core.h" "$tools/../runtime/retcon_trail.h" \
+    "$tools/../runtime/retcon_io.h" "$src/include/tectonic_bridge_core_generated.h" \
     "$src/include/tectonic_bridge_flate.h" "$lib/include/"
-  cat > "$lib/include/kernel_clock.h" <<'EOF2'
-/* The input clock of the kernel (tools/xetex-input-clock.patch), read by
-   the outside between the kernel calls */
-#ifndef KERNEL_CLOCK_H
-#define KERNEL_CLOCK_H
+  cat > "$lib/include/retcon_clock.h" <<'EOF2'
+/* The input clock of the compartment (tools/xetex-input-clock.patch), read by
+   the outside between the compartment calls */
+#ifndef RETCON_CLOCK_H
+#define RETCON_CLOCK_H
 #include <stdint.h>
 typedef struct { uint32_t clock; int32_t file; uint64_t offset; uint32_t parent; } input_clock_entry;
 typedef struct { uint32_t parent, tag; } input_clock_call;
@@ -409,10 +409,10 @@ EOF2
   if [ -n "${WASM:-}" ]; then
     # the ports and libraries, the runtime defining malloc
     echo "$WASM_LIBS $WASM_PORTS -sMALLOC=none" > "$lib/libs"
-    echo "Kernel library: $lib/texpresso-kernel.a ($(wc -l < "$lib/exports.txt") kernel symbols)"
+    echo "Compartment library: $lib/texpresso-retcon.a ($(wc -l < "$lib/exports.txt") compartment symbols)"
   else
     echo "-lm -lz $(pkg-config --libs $pkgs)" > "$lib/libs"
-    echo "Kernel library: $lib/texpresso-kernel.o ($(wc -l < "$lib/exports.txt") symbols exported)"
+    echo "Compartment library: $lib/texpresso-retcon.o ($(wc -l < "$lib/exports.txt") symbols exported)"
   fi
   exit 0
 fi

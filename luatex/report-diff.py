@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The sections of a boundary report (report.txt of build-kernel): their
+"""The sections of a boundary report (report.txt of build-retcon): their
 counts, or with two reports, what changed between them, section by
 section (an import of a new LuaTeX against the previous one).
 

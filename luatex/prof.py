@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Flat profile from walk.c's KERNEL_PROFILE samples: prof.py BINARY SAMPLES [N]"""
+"""Flat profile from walk.c's RETCON_PROFILE samples: prof.py BINARY SAMPLES [N]"""
 import sys, subprocess, bisect, collections
 binary, path = sys.argv[1], sys.argv[2]
 top = int(sys.argv[3]) if len(sys.argv) > 3 else 30

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Check the backtrackable XeTeX of TeXpresso on the documents of
-# tools/corpus, with tools/check-texpresso-kernel and the trail (TRAIL=1):
+# tools/corpus, with tools/check-texpresso-retcon and the trail (TRAIL=1):
 # their outputs compared with those of the reference engine, and random
 # walks; with "clock", also the input clock (tools/xetex-input-clock.patch):
 # a build without trail tracing it, each tag of a token read from a file
@@ -17,8 +17,8 @@
 # Latin Modern fonts), math, fonts (fontspec, unicode-math, babel), stress
 # (two columns, microtype, file writes and reads, \vsplit, marks, \halign,
 # interchar tokens), and tikz, with an image of TeX Live (op-ring.png),
-# copied to WORK_DIR/docs. The variables of check-texpresso-kernel apply
-# (KERNEL_STEPS, KERNEL_WALKS...). Prints the comparisons, then the walks.
+# copied to WORK_DIR/docs. The variables of check-texpresso-retcon apply
+# (RETCON_STEPS, RETCON_WALKS...). Prints the comparisons, then the walks.
 set -e
 if [ $# -lt 2 ]; then sed -n '2,23s/^# \{0,1\}//p' "$0"; exit 2; fi
 T=$(cd "$(dirname "$0")" && pwd)
@@ -32,7 +32,7 @@ for d in ${DOCS:-fonts math simple stress test_fc tikz}; do
 done
 status=0
 if [ "$3" != clock-only ]; then
-  TRAIL=1 "$T/../check-texpresso-kernel" "$1" "$W/check" $docs || status=$?
+  TRAIL=1 "$T/../check-texpresso-retcon" "$1" "$W/check" $docs || status=$?
   # the walks
   for f in "$W"/check/run/new/*/stdout.txt; do
     echo "$(basename "$(dirname "$f")"): $(grep '^walk: [0-9]' "$f" | tail -1)"
@@ -43,9 +43,9 @@ if [ "$3" = clock ] || [ "$3" = clock-only ]; then
   # with TAGS=1, the tags of the tokens read from token lists too, with the
   # trail but no checkpoint
   trail=0; [ "${TAGS:-0}" = 1 ] && trail=1
-  TRAIL=$trail KERNEL_START=100000 KERNEL_WALKS=0 KERNEL_HASH=0 \
+  TRAIL=$trail RETCON_START=100000 RETCON_WALKS=0 RETCON_HASH=0 \
   INPUT_CLOCK_TRACE=$c/traces ENGINE_PATCH="$T/../xetex-input-clock.patch $T/../xetex-input-clock-trace.patch" \
-    "$T/../check-texpresso-kernel" "$1" "$c" $docs > "$c/stdout.txt" 2>&1 || status=1
+    "$T/../check-texpresso-retcon" "$1" "$c" $docs > "$c/stdout.txt" 2>&1 || status=1
   grep -E '^(SAME|DIFF)' "$c/stdout.txt" | sed 's/^/clock: /'
   for t in "$c"/traces/*.trace; do
     r=$("$T/../input-clock-check" "$t" "$c"/run/new/* "$D" "$D/tikz") || status=1

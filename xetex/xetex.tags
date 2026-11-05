@@ -1,4 +1,4 @@
-# Tags of TeXpresso's XeTeX kernel (boundary -tags, lib/trail/tag.ml): the
+# Tags of TeXpresso's XeTeX compartment (boundary -tags, lib/trail/tag.ml): the
 # place in the input of each token, its input clock (as set by
 # tools/xetex-input-clock.patch)
 
@@ -24,6 +24,6 @@ place eqtb b32.s1
 sparse eqtb
 field save_stack b32.s1
 
-# Functions of the kernel called by the C++ objects linked as they are
+# Functions of the compartment called by the C++ objects linked as they are
 # (xetex-XeTeXOTMath, teckit-Engine): their types are kept
 outside D2Fix Fix2D getGlyphHeightDepth getFont

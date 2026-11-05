@@ -1,11 +1,11 @@
 #!/bin/sh
-# Build a backtrackable LuaTeX: the kernel (Lua 5.3, luatexdir, mplib,
+# Build a backtrackable LuaTeX: the compartment (Lua 5.3, luatexdir, mplib,
 # unilib...) rewritten by commode with the trail, resumable at the
 # big_switch label of main_control, its I/O restorable, linked with the
 # random walk driver (walk.c) and the shims of kpathsea and zlib
-# (kpse-io.c), which stay outside the kernel for now.
+# (kpse-io.c), which stay outside the compartment for now.
 #
-#   tools/luatex/build-kernel LUATEX_DIR OUT_DIR
+#   tools/luatex/build-retcon LUATEX_DIR OUT_DIR
 #
 # LUATEX_DIR is a LuaTeX source tree (1.27.11) with a build in
 # LUATEX_DIR/build and its compile_commands.json (bear -- ./build.sh).
@@ -21,12 +21,12 @@
 #   OUT_DIR/luatex -ini -jobname=lualatex -progname=lualatex lualatex.ini
 # then, for a document, OUT_DIR/luatex --fmt=lualatex.fmt
 # --output-format=dvi -progname=lualatex DOC.tex, with the variables of
-# walk.c (KERNEL_STEPS, KERNEL_WALKS...). TRAIL_CFLAGS are given to the
-# compiles of the kernel and the runtime, as -DKERNEL_TRAIL_GEN_BITS=16.
+# walk.c (RETCON_STEPS, RETCON_WALKS...). TRAIL_CFLAGS are given to the
+# compiles of the compartment and the runtime, as -DRETCON_TRAIL_GEN_BITS=16.
 # With WASM=DIR, for wasm32 with Emscripten (commode -target
 # wasm32-emscripten), against the headers and the outside libraries of
 # tools/luatex/build-wasm-libs in DIR; OUT_DIR/luatex runs it with node.
-# Its automatic variables are zeroed (KERNEL_INIT= to keep them as they are).
+# Its automatic variables are zeroed (RETCON_INIT= to keep them as they are).
 # With PATCH_ONLY=1, only the patches, applied verbosely (tools/luatex/import).
 set -e
 if [ $# -ne 2 ]; then sed -n '2,31s/^# \{0,1\}//p' "$0"; exit 2; fi
@@ -55,11 +55,11 @@ if [ -n "${WASM:-}" ]; then
   WASM=$(cd "$WASM" && pwd)
   cc=emcc system="-target wasm32-emscripten -cc-system-dirs emcc"
   # the automatic variables zeroed: on wasm32, the structures and unions
-  # passed by value are in memory, on the stack, and the kernel copies
+  # passed by value are in memory, on the stack, and the compartment copies
   # their bytes left uninitialized (sa_tree_item, whose half is set) into
   # its memory, which the hash sees: what the outside left there
   # differs in the replays (natively, in registers, it happened not to)
-  kcflags=${KERNEL_INIT--ftrivial-auto-var-init=zero}
+  kcflags=${RETCON_INIT--ftrivial-auto-var-init=zero}
   # the include directories of the build: its headers for wasm32
   awk -v b="$B/" -v w="$WASM/build/" '(p == "-I" || p == "-iquote" || p == "-isystem") && index($0, b) == 1 \
     { $0 = w substr($0, length(b) + 1) } { print; p = $0 }' "$K/args.txt" > "$K/args.wasm"
@@ -67,7 +67,7 @@ if [ -n "${WASM:-}" ]; then
 fi
 cd "$B/texk/web2c"
 "$C/_build/default/bin/boundary_main.exe" $system -report "$K/report.txt" \
-  -header "$K/prims.h" -defaults "$K/prims.c" -interface "$K/kernel.h" -out-dir "$K/src" \
+  -header "$K/prims.h" -defaults "$K/prims.c" -interface "$K/compartment.h" -out-dir "$K/src" \
   -trail "$K/entries.c" -io -resume main_control:big_switch -annotations "$T/luatex.trail" \
   $(cat "$K/args.txt") > "$K/boundary.out" 2> "$K/warnings.txt"
 echo "boundary: $(ls "$K/src" | wc -l) units"
@@ -79,7 +79,7 @@ for f in "$K"/src/*.c; do
   while [ "$(jobs -r | wc -l)" -ge 16 ]; do sleep 0.1; done
 done; wait
 echo "compiled: $(ls "$K/obj" | wc -l) objects, $(grep -c 'error' "$K/compile.txt" || true) errors"
-# the kernel's exit ends the step of the walk
-$cc -std=gnu11 -O2 -w -Dexit=kernel_trail_exit -I "$K" -c "$K/prims.c" -o "$K/prims.o"
+# the compartment's exit ends the step of the walk
+$cc -std=gnu11 -O2 -w -Dexit=retcon_trail_exit -I "$K" -c "$K/prims.c" -o "$K/prims.o"
 $cc -std=gnu11 -O2 -w -I "$K" -I "$C/runtime" -c "$K/entries.c" -o "$K/entries.o"
 exec "$T/relink" "$L" "$K"

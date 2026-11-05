@@ -97,10 +97,10 @@ diff -ru b/engine/xetex-xetex0.c c/engine/xetex-xetex0.c
  
 @@ -5653,6 +5655,8 @@
          cur_ctx = cur_input.ctx;
-         cur_placed = kernel_tag_of(t) != 0;
+         cur_placed = retcon_tag_of(t) != 0;
  #endif
 +        if (input_clock_trace)
-+            fprintf(input_clock_trace, "k %u %d\n", kernel_tag_of(t), t);
++            fprintf(input_clock_trace, "k %u %d\n", retcon_tag_of(t), t);
          cur_input.loc = LLIST_link(cur_input.loc);
  
          if (t >= CS_TOKEN_FLAG) {
@@ -112,7 +112,7 @@ diff -ru b/engine/xetex-xetex0.c c/engine/xetex-xetex0.c
 +                              || (cur_cs > EQTB_SIZE && cur_cs <= eqtb_top))
 +        && hash[cur_cs].s1 > 0 && hash[cur_cs].s1 < str_ptr) {
 +        char *name = gettexstring(hash[cur_cs].s1);
-+        fprintf(input_clock_trace, "m %u %u %u %s\n", kernel_tag_at(eqtb[cur_cs].b32.s1), cur_tag,
++        fprintf(input_clock_trace, "m %u %u %u %s\n", retcon_tag_at(eqtb[cur_cs].b32.s1), cur_tag,
 +                cur_ctx, name);
 +        free(name);
 +    }

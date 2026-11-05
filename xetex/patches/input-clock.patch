@@ -58,7 +58,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
 +   (parent: the last character read from the file opening it, the same for
 +   all the entries of a file opened once, resumed after a child). Pseudo
 +   files (\scantokens) have file -1. The files are by serial, the order of
-+   their openings, with their names. All of it is state of the kernel,
++   their openings, with their names. All of it is state of the compartment,
 +   restored by the backtracks. */
 +uint32_t input_clock, cur_tag;
 +uint32_t input_clock_name_tag, input_clock_opening;
@@ -74,7 +74,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
 +   caller (where the arguments were read), a file or other token list
 +   that of the last token read when it began. A call whose name has no
 +   place of its own (from the format, whose tokens keep the place of the
-+   last one read) is the context it is made in. State of the kernel too. */
++   last one read) is the context it is made in. State of the compartment too. */
 +uint32_t cur_ctx;
 +bool cur_placed; /* the token read has a place of its own (not from the format) */
 +input_clock_call *input_clock_calls;
@@ -131,7 +131,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
 +    return i;
 +}
 +
-+/* Queries of the driver, between the steps of the kernel; they change
++/* Queries of the driver, between the steps of the compartment; they change
 +   nothing. The control sequence named [name] (code points), as id_lookup
 +   finds it, or 0 (undefined_control_sequence) when there is none */
 +int32_t
@@ -180,7 +180,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
 +    int32_t t = eqtb[p].b16.s1;
 +
 +    *kind = t == UNDEFINED_CS ? 0 : t >= CALL && t <= LONG_OUTER_CALL ? 1 : 2;
-+    return kernel_tag_at(eqtb[p].b32.s1);
++    return retcon_tag_at(eqtb[p].b32.s1);
 +}
 +
 +/* The control sequences with a name of several characters (not frozen),
@@ -277,7 +277,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
 +   sequence p, p >= 0: its kind and place, see input_clock_cs_place; of
 +   the catcode of a character c, p = -1 - c: the catcode). The state at a
 +   clock is the current one, with the first change after it of each entry
-+   undone. State of the kernel. */
++   undone. State of the compartment. */
 +input_clock_change *input_clock_changes;
 +int32_t input_clock_change_count;
 +static int32_t input_clock_change_cap;
@@ -315,7 +315,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
 +   (raised), the control sequence or token at fault (cs, 0 for a token,
 +   and its tag, guilty), the context of the macro calls (ctx). The text is
 +   captured as it is printed, from the "! " to the end of its line. State of
-+   the kernel: a backtrack forgets the errors after it. */
++   the compartment: a backtrack forgets the errors after it. */
 +input_clock_error *input_clock_errors;
 +int32_t input_clock_error_count;
 +char *input_clock_error_texts;
@@ -422,9 +422,9 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
 +            }
 +    e->cs = cur_cs;
 +    if (cur_cs != 0)
-+        e->guilty = kernel_tag_of(cur_cs);
++        e->guilty = retcon_tag_of(cur_cs);
 +    else if (cur_tok != 0)
-+        e->guilty = kernel_tag_of(cur_tok);
++        e->guilty = retcon_tag_of(cur_tok);
 +    else
 +        e->guilty = 0;
 +    e->ctx = cur_ctx;
@@ -934,7 +934,7 @@ diff -ru a/engine/xetex-shipout.c b/engine/xetex-shipout.c
                      if (font_bc[f] <= c) {
                          if (FONT_CHARACTER_INFO(f, c).s3 > 0) { /* if (char_exists(orig_char_info(f)(c))) */
 +#if INPUT_CLOCK_NODES
-+                            dvi_char_tag(kernel_tag_of(CHAR_NODE_character(p)));
++                            dvi_char_tag(retcon_tag_of(CHAR_NODE_character(p)));
 +#endif
                              if (c >= 128)
                                  dvi_out(SET1);
@@ -1112,11 +1112,11 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
      } else if (cur_input.loc != TEX_NULL) { /* if we're inputting from a non-null token list: */
          t = mem[cur_input.loc].b32.s0;
 +        /* the tokens of the format have no place: the last one read stays */
-+        if (kernel_tag_of(t) != 0)
-+            cur_tag = kernel_tag_of(t);
++        if (retcon_tag_of(t) != 0)
++            cur_tag = retcon_tag_of(t);
 +#if INPUT_CLOCK_CALLS
 +        cur_ctx = cur_input.ctx;
-+        cur_placed = kernel_tag_of(t) != 0;
++        cur_placed = retcon_tag_of(t) != 0;
 +#endif
          cur_input.loc = LLIST_link(cur_input.loc);
  
@@ -1463,10 +1463,10 @@ diff -ru a/engine/xetex-xetexd.h b/engine/xetex-xetexd.h
 +extern char **input_clock_files;
 +extern int32_t input_clock_file_count;
 +/* The tag of a value: given by the tags of commode (lib/trail/tag.ml) when
-+   the kernel carries them, the place of the last token read otherwise */
-+static inline uint32_t kernel_tag_of(int64_t x) { (void)x; return cur_tag; }
++   the compartment carries them, the place of the last token read otherwise */
++static inline uint32_t retcon_tag_of(int64_t x) { (void)x; return cur_tag; }
 +/* The tag stored for a place (a definition, in eqtb): none outside the pass */
-+static inline uint32_t kernel_tag_at(int64_t x) { (void)x; return 0; }
++static inline uint32_t retcon_tag_at(int64_t x) { (void)x; return 0; }
  extern int32_t in_open;
  extern int32_t open_parens;
  extern UFILE **input_file;

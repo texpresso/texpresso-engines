@@ -1,4 +1,4 @@
-# Annotations of the primitives of TeXpresso's XeTeX kernel, for the trail
+# Annotations of the primitives of TeXpresso's XeTeX compartment, for the trail
 # (boundary -annotations); see doc/annotations.md for the directives.
 
 # createLayoutEngine frees the language string
@@ -18,7 +18,7 @@ writes findFontByName var string
 # The table is copied (or decompressed) by the converter
 reads TECkit_CreateConverter mapping
 reads ubidi_setPara_78 embeddingLevels
-# A label allocated by graphite, not kernel memory
+# A label allocated by graphite, not compartment memory
 reads gr_label_destroy label
 
 # Arrays whose elements are logged whole, with their stamps checked inline

@@ -1,15 +1,15 @@
 #!/bin/sh
-# Check a backtrackable LuaTeX made by build-kernel, with the system TeX
+# Check a backtrackable LuaTeX made by build-retcon, with the system TeX
 # Live: random walks on the documents of tools/luatex/docs, whose last run
 # is compared with a run of the same build without checkpoint, then the
 # times of big100, without checkpoint and with one every 10 steps. With
-# WASM=1, for a build for wasm32 (build-kernel with WASM=DIR): the format
-# is made by the kernel, without checkpoints (the 64-bit one cannot be
+# WASM=1, for a build for wasm32 (build-retcon with WASM=DIR): the format
+# is made by the compartment, without checkpoints (the 64-bit one cannot be
 # loaded).
 #
 #   tools/luatex/check LUATEX_DIR BUILD_DIR WORK_DIR [stress]
 #
-# LUATEX_DIR is the source tree given to build-kernel: its LuaTeX makes
+# LUATEX_DIR is the source tree given to build-retcon: its LuaTeX makes
 # the format, in WORK_DIR/fmt, once. With "stress", also walks that
 # thin the checkpoints, renumber the generations and pack the checkpoints
 # (big100 with one at each step: about 15 minutes more).
@@ -33,7 +33,7 @@ F=$W/fmt/lualatex.fmt
 if [ ! -f "$F" ]; then
   mkdir -p "$W/fmt"
   ini=$L/build/texk/web2c/luatex
-  [ "${WASM:-}" != 1 ] || ini="env KERNEL_START=1000000000 KERNEL_WALKS=0 KERNEL_HASH=0 $E"
+  [ "${WASM:-}" != 1 ] || ini="env RETCON_START=1000000000 RETCON_WALKS=0 RETCON_HASH=0 $E"
   (cd "$W/fmt" && $ini -ini -jobname=lualatex -progname=lualatex \
      -interaction=nonstopmode lualatex.ini > stdout.txt 2>&1) || true
   [ -s "$F" ] || { rm -f "$F"; echo "no format, see $W/fmt/stdout.txt"; exit 1; }
@@ -44,7 +44,7 @@ failed=0
 # database), whose creation would otherwise show in the log of the first
 # reference run only
 d=$W/warmup; rm -rf "$d"; mkdir -p "$d"; cp "$T/docs/hello.tex" "$d/"
-(cd "$d" && KERNEL_START=100000 KERNEL_WALKS=0 KERNEL_HASH=0 "$E" --fmt="$F" --output-format=dvi \
+(cd "$d" && RETCON_START=100000 RETCON_WALKS=0 RETCON_HASH=0 "$E" --fmt="$F" --output-format=dvi \
    -progname=lualatex -interaction=nonstopmode hello.tex > stdout.txt 2>&1) || true
 
 # run DIR DOC VAR=VALUE...: DOC typeset in WORK_DIR/DIR
@@ -59,14 +59,14 @@ run() {
 # FILES (dvi, log, stdout)
 walk() {
   label=$1 doc=$2 files=$3; shift 3
-  [ -d "$W/ref-$doc" ] || run "ref-$doc" "$doc" KERNEL_START=100000 KERNEL_WALKS=0 KERNEL_HASH=0
+  [ -d "$W/ref-$doc" ] || run "ref-$doc" "$doc" RETCON_START=100000 RETCON_WALKS=0 RETCON_HASH=0
   dir=walk-$(echo "$label" | tr ' =/' '_-_')
   run "$dir" "$doc" "$@"
   d=$W/$dir r=$W/ref-$doc
   line=$(grep 'walk:' "$d/stderr.txt" | tail -1)
   note=$(grep 'generations' "$d/stderr.txt" | tail -1 | sed 's/^generations: //')
   bad=
-  case $line in *" 0 mismatches of the files, 0 of the kernel") ;; *) bad=1 ;; esac
+  case $line in *" 0 mismatches of the files, 0 of the compartment") ;; *) bad=1 ;; esac
   for f in $files; do
     case $f in
       stdout) grep -v 'walk:' "$d/stdout.txt" | cmp -s - "$r/stdout.txt" || { bad=1; line="$line; stdout differs"; } ;;
@@ -77,29 +77,29 @@ walk() {
   echo "${bad:+FAIL }$label: ${line:-no walk line, see $d/stderr.txt}${note:+ | $note}"
 }
 
-walk "hello 1000/20" hello "dvi log stdout" KERNEL_STEPS=1000 KERNEL_WALKS=20
-walk "hello 200/40" hello "dvi log stdout" KERNEL_STEPS=200 KERNEL_WALKS=40
-walk "long 2000/15" long "dvi log" KERNEL_STEPS=2000 KERNEL_WALKS=15
-walk "big100 20000/20" big100 dvi KERNEL_STEPS=20000 KERNEL_WALKS=20
+walk "hello 1000/20" hello "dvi log stdout" RETCON_STEPS=1000 RETCON_WALKS=20
+walk "hello 200/40" hello "dvi log stdout" RETCON_STEPS=200 RETCON_WALKS=40
+walk "long 2000/15" long "dvi log" RETCON_STEPS=2000 RETCON_WALKS=15
+walk "big100 20000/20" big100 dvi RETCON_STEPS=20000 RETCON_WALKS=20
 
 # the first pass, summing the times of the steps (not the replays)
 d=$W/times; rm -rf "$d"; mkdir -p "$d"; cp "$T/docs/big100.tex" "$d/"
 for cfg in "100000 0" "1 10"; do
   set -- $cfg
-  (cd "$d" && env KERNEL_TIMES=1 KERNEL_START=$1 KERNEL_EVERY=$2 KERNEL_WALKS=0 KERNEL_HASH=0 "$E" \
+  (cd "$d" && env RETCON_TIMES=1 RETCON_START=$1 RETCON_EVERY=$2 RETCON_WALKS=0 RETCON_HASH=0 "$E" \
      --fmt="$F" --output-format=dvi -progname=lualatex -interaction=nonstopmode big100.tex 2>&1 > /dev/null) |
     awk -v c="big100 start=$1 every=$2" '/^time/ {t += $3} END {printf "%-28s first pass %6.0f ms\n", c, t}'
 done
 
 if [ "$stress" = stress ]; then
-  walk "hello 50/200 every=1 keep=5" hello "dvi log" KERNEL_STATS=2 KERNEL_STEPS=50 KERNEL_WALKS=200 \
-    KERNEL_EVERY=1 KERNEL_KEEP=5 KERNEL_SEED=3
-  walk "hello 50/100 every=1" hello "dvi log" KERNEL_STATS=2 KERNEL_STEPS=50 KERNEL_WALKS=100 KERNEL_EVERY=1
-  walk "big100 20000/20 every=2 keep=5" big100 dvi KERNEL_STATS=2 KERNEL_STEPS=20000 KERNEL_WALKS=20 \
-    KERNEL_EVERY=2 KERNEL_KEEP=5 KERNEL_SEED=1
-  walk "big100 20000/20 every=3 keep=8" big100 dvi KERNEL_STATS=2 KERNEL_STEPS=20000 KERNEL_WALKS=20 \
-    KERNEL_EVERY=3 KERNEL_KEEP=8 KERNEL_SEED=7
-  walk "big100 1000/10 every=1" big100 dvi KERNEL_STATS=2 KERNEL_STEPS=1000 KERNEL_WALKS=10 \
-    KERNEL_EVERY=1 KERNEL_SEED=9
+  walk "hello 50/200 every=1 keep=5" hello "dvi log" RETCON_STATS=2 RETCON_STEPS=50 RETCON_WALKS=200 \
+    RETCON_EVERY=1 RETCON_KEEP=5 RETCON_SEED=3
+  walk "hello 50/100 every=1" hello "dvi log" RETCON_STATS=2 RETCON_STEPS=50 RETCON_WALKS=100 RETCON_EVERY=1
+  walk "big100 20000/20 every=2 keep=5" big100 dvi RETCON_STATS=2 RETCON_STEPS=20000 RETCON_WALKS=20 \
+    RETCON_EVERY=2 RETCON_KEEP=5 RETCON_SEED=1
+  walk "big100 20000/20 every=3 keep=8" big100 dvi RETCON_STATS=2 RETCON_STEPS=20000 RETCON_WALKS=20 \
+    RETCON_EVERY=3 RETCON_KEEP=8 RETCON_SEED=7
+  walk "big100 1000/10 every=1" big100 dvi RETCON_STATS=2 RETCON_STEPS=1000 RETCON_WALKS=10 \
+    RETCON_EVERY=1 RETCON_SEED=9
 fi
 exit $failed

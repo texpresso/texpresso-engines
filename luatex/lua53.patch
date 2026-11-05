@@ -315,9 +315,9 @@ diff -ru a/lua53/lstate.h b/lua53/lstate.h
 +/* commode: the blocks of the state of a thread, whose stores the trail
 +   does not log (the lua_State, its CallInfos and its stack), are copied
 +   at each checkpoint */
-+#if defined(KERNEL_TRAIL_VOLATILE)
-+void kernel_trail_volatile (void *p);
-+#define luai_volatile(p)	kernel_trail_volatile(p)
++#if defined(RETCON_TRAIL_VOLATILE)
++void retcon_trail_volatile (void *p);
++#define luai_volatile(p)	retcon_trail_volatile(p)
 +#else
 +#define luai_volatile(p)	((void)0)
 +#endif

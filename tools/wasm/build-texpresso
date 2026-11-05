@@ -1,6 +1,6 @@
 #!/bin/sh
 # Build TeXpresso's XeTeX engine for wasm32 with Emscripten, run by node:
-# its objects are kept for tools/check-texpresso-kernel (WASM=OUT_DIR).
+# its objects are kept for tools/check-texpresso-retcon (WASM=OUT_DIR).
 #
 #   tools/wasm/build-texpresso TEXPRESSO_DIR OUT_DIR
 #
