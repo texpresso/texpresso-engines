@@ -12,7 +12,12 @@ the glyphs at their character (the one of the glyph, decoded from UTF-8 at
 the byte of the tag), at an end of line, elsewhere (made by a macro, by
 font processing: ligatures, hyphens...), untagged (tag 0: tokens of the
 format), from pseudo files (\\scantokens, Lua strings), before the log;
-and a sample of the glyphs elsewhere. Exits 1 when a tag is past the clock
+and a sample of the glyphs elsewhere. Then the contexts of the macro calls
+(each at the name of a macro), the places of the meanings of the control
+sequences (each at the name in its definition: \\NAME, or the active
+character), the history of the changes (meanings and catcodes, in the order
+of the clock) and the errors (the place where each was raised, its
+message). Exits 1 when a tag is past the clock, a change is out of order,
 or a file is unreadable."""
 import bisect, os, subprocess, sys, unicodedata
 
@@ -37,6 +42,7 @@ def main():
     trace = sys.argv[1]
     run_dir = sys.argv[2] if len(sys.argv) == 3 else os.path.dirname(os.path.abspath(trace))
     glyphs, files, fonts, log, calls, end = [], {}, {}, [], {}, None
+    defs, changes, errors = [], [], []
     with open(trace) as f:
         for line in f:
             w = line.split(' ', 2)
@@ -59,6 +65,14 @@ def main():
             elif w[0] == 'c':
                 i, par, tag = map(int, line.split()[1:])
                 calls[i] = (par, tag)
+            elif w[0] == 'd':
+                p, kind, pl, name = line.split()[1:]
+                defs.append((int(p), int(kind), int(pl), ''.join(chr(int(x, 16)) for x in name.split(','))))
+            elif w[0] == 'x':
+                changes.append(tuple(map(int, line.split()[1:])))
+            elif w[0] == 'r':
+                raised, guilty, ctx, cs, text = line.rstrip('\n').split(' ', 5)[1:]
+                errors.append((int(raised), int(guilty), int(ctx), int(cs), text))
             elif w[0] == 'end':
                 end = int(w[1])
     if end is None:
@@ -184,6 +198,55 @@ def main():
     for b, i, fi in csamples:
         print(f'  at {os.path.basename(files[fi])}: '
               f'{(b[max(0, i - 20):i].decode("utf-8", "replace") + "|" + b[i:i + 20].decode("utf-8", "replace"))!r}')
+    # the meanings: each at the name in its definition
+    def at_name(t, name=None):
+        r = place(t)
+        if r is None:
+            return 'pseudo', None
+        b, i, fi = r
+        if name is None:
+            return ('name' if i < len(b) and b[i] in b'\\~' else 'other'), r
+        n = name.encode()
+        if b[i:i + 1] == b'\\' and b[i + 1:i + 1 + len(n)] == n:
+            return 'name', r
+        if len(name) == 1 and b[i:i + len(n)] == n:
+            return 'name', r
+        return ('cs' if i < len(b) and b[i] in b'\\~' else 'other'), r
+    dcount = dict(name=0, cs=0, other=0, pseudo=0)
+    dsamples = []
+    for p, kind, pl, name in defs:
+        if pl >= end:
+            bad += 1
+            continue
+        k, r = at_name(pl, name)
+        dcount[k] += 1
+        if k == 'other' and len(dsamples) < 8:
+            dsamples.append((name, r))
+    print(f'{len(defs)} meanings with a place: {dcount["name"]} at their name, '
+          f'{dcount["cs"]} at another control sequence (defined through a parameter), {dcount["other"]} elsewhere, '
+          f'{dcount["pseudo"]} from pseudo files; '
+          f'{sum(1 for d in defs if d[1] == 1)} macros')
+    for name, (b, i, fi) in dsamples:
+        print(f'  \\{name} at {os.path.basename(files[fi])}: '
+              f'{(b[max(0, i - 20):i].decode("utf-8", "replace") + "|" + b[i:i + 20].decode("utf-8", "replace"))!r}')
+    # the changes, in the order of the clock; the places they replace
+    order = sum(1 for a, b in zip(changes, changes[1:]) if b[0] < a[0])
+    if order:
+        bad += 1
+        print(f'{order} changes out of order')
+    xcount = dict(name=0, other=0, pseudo=0)
+    for clock, p, old, old_place in changes:
+        if p >= 0 and old_place:
+            xcount[at_name(old_place)[0]] += 1
+    print(f'{len(changes)} changes: {sum(1 for c in changes if c[1] >= 0)} of meanings '
+          f'({xcount["name"]} replacing one with a place at a name, {xcount["other"]} elsewhere, '
+          f'{xcount["pseudo"]} from pseudo files), {sum(1 for c in changes if c[1] < 0)} of catcodes')
+    # the errors
+    for raised, guilty, ctx, cs, text in errors:
+        r = place(raised) if raised else None
+        where = f'{os.path.basename(files[r[2]])}:{r[0][:r[1]].count(10) + 1}' if r else '-'
+        print(f'  error at {where} (guilty {guilty}, context {ctx}): {text}')
+    print(f'{len(errors)} errors')
     sys.exit(1 if bad else 0)
 
 

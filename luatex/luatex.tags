@@ -10,3 +10,9 @@ tagged cur_tok cur_cs cur_chr cur_cmd
 
 # The tokens of token lists: token_info(p)
 field fixmem hhlh
+
+# The place of the definition of each control sequence: equiv(p), stored
+# with the tag of p (the name in the definition), and saved with it
+place eqtb hh.v.RH
+sparse eqtb
+field save_stack word_.hh.v.RH

@@ -77,6 +77,52 @@ diff -ruN a/luatexdir/pdf/pdffont.c b/luatexdir/pdf/pdffont.c
        backend_out_node_glyph[BACKEND_INDEX(glyph_node)] (pdf, f, c, ex_glyph);
      }
      return ci;
+diff -ruN a/luatexdir/tex/equivalents.c b/luatexdir/tex/equivalents.c
+--- a/luatexdir/tex/equivalents.c	2026-11-05 17:30:41.073849400 +0900
++++ b/luatexdir/tex/equivalents.c	2026-11-05 18:58:38.325115207 +0900
+@@ -651,6 +651,7 @@
+     }
+     if (trace)
+         diagnostic_trace(p, "changing");
++    input_clock_eqtb_change(p);
+     if (eq_level(p) == cur_level)
+         eq_destroy(eqtb[p]);
+     else if (cur_level > level_one)
+@@ -703,6 +704,7 @@
+     boolean trace = tracing_assigns_par > 0;
+     if (trace)
+         diagnostic_trace(p, "globally changing");
++    input_clock_eqtb_change(p);
+     eq_destroy(eqtb[p]);
+     set_eq_level(p, level_one);
+     set_eq_type(p, t);
+@@ -793,6 +795,7 @@
+                             diagnostic_trace(p, "retaining");
+                     } else {
+                         /*tex Destroy the current value: */
++                        input_clock_eqtb_change(p);
+                         eq_destroy(eqtb[p]);
+                         /*tex Restore the saved value: */
+                         eqtb[p] = save_word(save_ptr);
+diff -ruN a/luatexdir/tex/errors.c b/luatexdir/tex/errors.c
+--- a/luatexdir/tex/errors.c	2026-11-05 17:30:41.073920135 +0900
++++ b/luatexdir/tex/errors.c	2026-11-05 18:59:00.039612548 +0900
+@@ -133,6 +133,7 @@
+     } else {
+         tprint_nl("! ");
+     }
++    input_clock_error_begin(1);
+     tprint(s);
+     if (callback_id <= 0) {
+         xfree(last_error);
+@@ -460,6 +461,7 @@
+     flush_err();
+     if (history < error_message_issued)
+         history = error_message_issued;
++    input_clock_error_record();
+     callback_id = callback_defined(show_error_hook_callback);
+     if (callback_id > 0) {
+         set_last_error_context();
 diff -ruN a/luatexdir/tex/expand.c b/luatexdir/tex/expand.c
 --- a/luatexdir/tex/expand.c	2026-11-05 17:30:41.073968318 +0900
 +++ b/luatexdir/tex/expand.c	2026-11-05 18:11:04.633642363 +0900
@@ -115,8 +161,8 @@ diff -ruN a/luatexdir/tex/expand.c b/luatexdir/tex/expand.c
      if (n > 0) {
 diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
 --- a/luatexdir/tex/inputstack.c	2026-11-05 17:30:41.074099370 +0900
-+++ b/luatexdir/tex/inputstack.c	2026-11-05 18:11:04.633264956 +0900
-@@ -37,6 +37,187 @@
++++ b/luatexdir/tex/inputstack.c	2026-11-05 18:59:26.181494186 +0900
+@@ -37,6 +37,511 @@
  
  in_state_record cur_input;
  
@@ -242,13 +288,320 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
 +
 +/*tex
 +
++    The queries of the driver, between the steps of the compartment; they
++    change nothing. Names are in code points; those of the hash are in
++    \UTF-8, active characters with the prefix U+FFFF.
++
++*/
++
++static int input_clock_utf8_decode(const unsigned char *s, int l, int *k)
++{
++    int c = s[(*k)++];
++    int n = c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : 0;
++    if (n > 0)
++        c &= 0x3F >> n;
++    while (n-- > 0 && *k < l)
++        c = c << 6 | (s[(*k)++] & 0x3F);
++    return c;
++}
++
++/*tex
++    The control sequence named |name|, as |id_lookup| finds it, or
++    |undefined_control_sequence| when there is none.
++*/
++
++int input_clock_cs_lookup(const int *name, int len)
++{
++    unsigned char s[1024];
++    char *e;
++    int l = 0, k, h;
++    pointer p;
++    if (len == 0)
++        return null_cs;
++    for (k = 0; k < len; k++) {
++        if (l + 4 > (int) sizeof s)
++            return undefined_control_sequence;
++        e = uni2string((char *) s + l, (unsigned) name[k]);
++        l = (int) (e - (char *) s);
++    }
++    h = s[0];
++    for (k = 1; k < l; k++) {
++        h = h + h + s[k];
++        while (h >= hash_prime)
++            h = h - hash_prime;
++    }
++    for (p = h + hash_base; ; p = cs_next(p)) {
++        if (cs_text(p) > 0 && str_length(cs_text(p)) == (unsigned) l
++            && memcmp(str_string(cs_text(p)), s, (size_t) l) == 0)
++            return p;
++        if (cs_next(p) == 0)
++            return undefined_control_sequence;
++    }
++}
++
++/*tex
++    The place where the current meaning of the control sequence |p| was
++    given (the name in the definition), 0 when it has none (a primitive,
++    a definition of the format); its kind in |kind|: 0 undefined, 1 a
++    macro, 2 something else (a primitive, a register, a character...).
++*/
++
++unsigned int input_clock_cs_place(int p, int *kind)
++{
++    int t = eq_type(p);
++    *kind = t == undefined_cs_cmd ? 0 : t >= call_cmd && t <= long_outer_call_cmd ? 1 : 2;
++    return retcon_tag_at(eqtb[p].hh.rh);
++}
++
++/*tex
++    The control sequences with a name of several characters (not active
++    characters, not frozen), in order: the one after |p| (0: the first), 0
++    after the last.
++*/
++
++int input_clock_cs_next(int p)
++{
++    for (p = p < hash_base ? hash_base : p + 1; ; p++) {
++        if (p == frozen_control_sequence)
++            p = eqtb_size + 1;
++        if (p > hash_top)
++            return 0;
++        if (cs_text(p) > 0 && !single_letter(cs_text(p)) && !is_active_cs(cs_text(p)))
++            return p;
++    }
++}
++
++/*tex
++    The name of the control sequence |p|, in code points: the first |max|
++    in |name|, their number returned.
++*/
++
++int input_clock_cs_name(int p, int *name, int max)
++{
++    const unsigned char *s;
++    int l, k = 0, n = 0;
++    if (p < hash_base || p > hash_top || (p >= frozen_control_sequence && p <= eqtb_size) || cs_text(p) <= 0)
++        return 0;
++    s = str_string(cs_text(p));
++    l = (int) str_length(cs_text(p));
++    if (is_active_cs(cs_text(p)))
++        k = 3;
++    while (k < l && n < max)
++        name[n++] = input_clock_utf8_decode(s, l, &k);
++    return n;
++}
++
++/*tex
++    The replacement text of the macro |p| (code points, at most |max|): its
++    characters, its control sequences with their escape character \ (and a
++    space after a name of several characters), its parameters |#1|...; -1 if
++    |p| is not a macro.
++*/
++
++int input_clock_cs_text(int p, int *text, int max)
++{
++    halfword q, t;
++    int n = 0, k, len;
++    int name[64];
++    if (eq_type(p) < call_cmd || eq_type(p) > long_outer_call_cmd)
++        return -1;
++    q = token_link(equiv(p));
++    /*tex The parameters: */
++    while (q != null && token_info(q) != end_match_token)
++        q = token_link(q);
++    if (q != null)
++        q = token_link(q);
++    for (; q != null && n < max; q = token_link(q)) {
++        t = token_info(q);
++        if (t >= cs_token_flag) {
++            len = input_clock_cs_name(t - cs_token_flag, name, 64);
++            text[n++] = '\\';
++            for (k = 0; k < len && n < max; k++)
++                text[n++] = name[k];
++            if (len > 1 && n < max)
++                text[n++] = ' ';
++        } else if (token_cmd(t) == out_param_cmd) {
++            text[n++] = '#';
++            if (n < max)
++                text[n++] = '0' + token_chr(t);
++        } else
++            text[n++] = token_chr(t);
++    }
++    return n;
++}
++
++/*tex The current catcode of the character |c|. */
++
++int input_clock_catcode(int c)
++{
++    return get_cat_code(cat_code_table_par, c);
++}
++
++/*tex
++
++    The history of the meanings of the control sequences and of the
++    catcodes, for the state at an earlier place: each change, at the clock
++    of the input when it is made, with the value it replaces (of a control
++    sequence |p|, |p >= 0|: its kind and place, see |input_clock_cs_place|;
++    of the catcode of a character |c| in the current table, |p = -1 - c|: the
++    catcode). The state at a clock is the current one, with the first change
++    after it of each entry undone. State of the compartment.
++
++*/
++
++input_clock_change *input_clock_changes = NULL;
++int input_clock_change_count = 0;
++static int input_clock_change_cap = 0;
++
++static input_clock_change *input_clock_change_new(int p)
++{
++    if (input_clock_change_count == input_clock_change_cap) {
++        input_clock_change_cap = input_clock_change_cap ? 2 * input_clock_change_cap : 4096;
++        input_clock_changes = xrealloc(input_clock_changes,
++            (unsigned) input_clock_change_cap * sizeof *input_clock_changes);
++    }
++    input_clock_changes[input_clock_change_count].clock = input_clock;
++    input_clock_changes[input_clock_change_count].p = p;
++    return &input_clock_changes[input_clock_change_count++];
++}
++
++/*tex Before a change of |eqtb[p]|: */
++
++void input_clock_eqtb_change(int p)
++{
++    input_clock_change *c;
++    if ((p >= hash_base && p < frozen_control_sequence) || p > eqtb_size) {
++        c = input_clock_change_new(p);
++        c->old_place = input_clock_cs_place(p, &c->old);
++    }
++}
++
++/*tex Before a change of the catcode of |c| in the table |h|, from |old|: */
++
++void input_clock_catcode_change(int h, int c, int old)
++{
++    input_clock_change *x;
++    if (h == cat_code_table_par) {
++        x = input_clock_change_new(-1 - c);
++        x->old = old;
++        x->old_place = 0;
++    }
++}
++
++/*tex
++
++    The errors, in order (their indices): the text of the message (in
++    |input_clock_error_texts|), the place being read in the innermost file
++    (|raised|), the control sequence or token at fault (|cs|, 0 for a
++    token, and its tag, |guilty|), the context of the macro calls (|ctx|).
++    The text is captured as it is printed, from the "! " to the end of its
++    line. State of the compartment: a backtrack forgets the errors after it.
++
++*/
++
++input_clock_error *input_clock_errors = NULL;
++int input_clock_error_count = 0;
++char *input_clock_error_texts = NULL;
++static int input_clock_error_cap = 0, input_clock_error_texts_len = 0, input_clock_error_texts_cap = 0;
++static char input_clock_error_line[256];
++static int input_clock_error_line_len = 0, input_clock_error_lines = 0;
++static int input_clock_error_capturing = 0, input_clock_error_pending = 0;
++
++/*tex After the "! " of a message, of |lines| lines (joined): */
++
++void input_clock_error_begin(int lines)
++{
++    input_clock_error_line_len = 0;
++    input_clock_error_capturing = 1;
++    input_clock_error_pending = 1;
++    input_clock_error_lines = lines;
++}
++
++/*tex A byte printed (the text is \UTF-8): */
++
++void input_clock_error_char(int c)
++{
++    if (input_clock_error_capturing && input_clock_error_line_len < (int) sizeof input_clock_error_line)
++        input_clock_error_line[input_clock_error_line_len++] = (char) c;
++}
++
++/*tex The end of a line of the message: */
++
++void input_clock_error_end_line(void)
++{
++    if (input_clock_error_capturing && --input_clock_error_lines > 0)
++        input_clock_error_char(' ');
++    else
++        input_clock_error_capturing = 0;
++}
++
++/*tex The place being read in the input level |s|: */
++
++static unsigned int input_clock_level_place(const in_state_record *s)
++{
++    int i = s->loc_field - 1;
++    if (i > s->limit_field + 1)
++        i = s->limit_field + 1;
++    if (i < s->start_field)
++        i = s->start_field;
++    return s->line_base_field + (unsigned int) (i - s->start_field)
++        - (i == s->reduced_field ? (unsigned int) s->reduced_by_field : 0);
++}
++
++/*tex At |error()|: the error of the message printed last. */
++
++void input_clock_error_record(void)
++{
++    input_clock_error *e;
++    int k;
++    if (input_clock_error_count == input_clock_error_cap) {
++        input_clock_error_cap = input_clock_error_cap ? 2 * input_clock_error_cap : 64;
++        input_clock_errors = xrealloc(input_clock_errors, (unsigned) input_clock_error_cap * sizeof *input_clock_errors);
++    }
++    e = &input_clock_errors[input_clock_error_count++];
++    e->raised = 0;
++    if (cur_input.state_field != token_list && cur_input.name_field != 0)
++        e->raised = input_clock_level_place(&cur_input);
++    else
++        for (k = input_ptr - 1; k >= 0; k--)
++            if (input_stack[k].state_field != token_list && input_stack[k].name_field != 0) {
++                e->raised = input_clock_level_place(&input_stack[k]);
++                break;
++            }
++    e->cs = cur_cs;
++    if (cur_cs != 0)
++        e->guilty = retcon_tag_of(cur_cs);
++    else if (cur_tok != 0)
++        e->guilty = retcon_tag_of(cur_tok);
++    else
++        e->guilty = 0;
++    e->ctx = cur_ctx;
++    /*tex The text, if this error printed one: */
++    k = input_clock_error_pending ? input_clock_error_line_len : 0;
++    while (input_clock_error_texts_len + k + 1 > input_clock_error_texts_cap) {
++        input_clock_error_texts_cap = input_clock_error_texts_cap ? 2 * input_clock_error_texts_cap : 4096;
++        input_clock_error_texts = xrealloc(input_clock_error_texts, (unsigned) input_clock_error_texts_cap);
++    }
++    memcpy(input_clock_error_texts + input_clock_error_texts_len, input_clock_error_line, (size_t) k);
++    e->text = input_clock_error_texts_len;
++    e->text_len = k;
++    input_clock_error_texts_len += k;
++    input_clock_error_texts[input_clock_error_texts_len] = 0;
++    input_clock_error_pending = 0;
++    input_clock_error_capturing = 0;
++}
++
++/*tex
++
 +    The trace of the clock, for tools/luatex/clock-check: with the variable
 +    |INPUT_CLOCK_TRACE| set to a file name, each glyph shipped out (|g| tag
 +    context character font unicode: the |tounicode| of the character in hex,
 +    or |-|, as fonts processed by \LUA\ have glyph indices as characters),
 +    then at the end the files (|f| serial name), the fonts used (|F| id
-+    file), the log (|e| clock file offset parent) and the contexts of the
-+    calls (|c| context parent tag).
++    file), the log (|e| clock file offset parent), the contexts of the
++    calls (|c| context parent tag), the control sequences whose meaning has
++    a place (|d| p kind place name: code points in hex), the changes (|x|
++    clock p old old_place) and the errors (|r| raised guilty ctx cs text).
 +
 +*/
 +
@@ -295,6 +648,23 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
 +            input_clock_log[i].offset, input_clock_log[i].parent);
 +    for (i = 1; i < input_clock_call_count; i++)
 +        fprintf(f, "c %d %u %u\n", i, input_clock_calls[i].parent, input_clock_calls[i].tag);
++    for (i = input_clock_cs_next(0); i != 0; i = input_clock_cs_next(i)) {
++        int kind, name[256], n, k;
++        unsigned int place = input_clock_cs_place(i, &kind);
++        if (place == 0)
++            continue;
++        n = input_clock_cs_name(i, name, 256);
++        fprintf(f, "d %d %d %u ", i, kind, place);
++        for (k = 0; k < n; k++)
++            fprintf(f, "%X%s", (unsigned) name[k], k + 1 < n ? "," : "\n");
++    }
++    for (i = 0; i < input_clock_change_count; i++)
++        fprintf(f, "x %u %d %d %u\n", input_clock_changes[i].clock, input_clock_changes[i].p,
++            input_clock_changes[i].old, input_clock_changes[i].old_place);
++    for (i = 0; i < input_clock_error_count; i++)
++        fprintf(f, "r %u %u %u %d %.*s\n", input_clock_errors[i].raised, input_clock_errors[i].guilty,
++            input_clock_errors[i].ctx, input_clock_errors[i].cs, input_clock_errors[i].text_len,
++            input_clock_error_texts + input_clock_errors[i].text);
 +    fprintf(f, "end %u\n", input_clock);
 +    fclose(f);
 +    input_clock_trace_file = NULL;
@@ -304,7 +674,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
  /*tex The number of lines in the buffer, less one: */
  
  int in_open = 0;
-@@ -516,6 +697,8 @@
+@@ -516,6 +1021,8 @@
      istate = token_list;
      istart = p;
      token_type = (unsigned char) t;
@@ -313,7 +683,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
      if (t >= macro) {
          /*tex The token list starts with a reference count. */
          add_token_ref(p);
-@@ -613,6 +796,7 @@
+@@ -613,6 +1120,7 @@
      istart = p;
      token_type = backed_up;
      iloc = p;
@@ -321,7 +691,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
  }
  
  /*tex
-@@ -677,6 +861,49 @@
+@@ -677,6 +1185,49 @@
      line_partial = false;
      /*tex Prepare terminal input \SYNCTEX\ information. */
      synctex_tag = 0;
@@ -373,7 +743,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
  /*tex
 diff -ruN a/luatexdir/tex/inputstack.h b/luatexdir/tex/inputstack.h
 --- a/luatexdir/tex/inputstack.h	2026-11-05 17:30:41.074127773 +0900
-+++ b/luatexdir/tex/inputstack.h	2026-11-05 18:11:04.633086483 +0900
++++ b/luatexdir/tex/inputstack.h	2026-11-05 18:58:11.422233868 +0900
 @@ -38,6 +38,22 @@
      signed short cattable_field:16; /* category table used by the current line (see textoken.c) */
      boolean partial_field:8;        /* is the current line partial? (see textoken.c) */
@@ -397,7 +767,7 @@ diff -ruN a/luatexdir/tex/inputstack.h b/luatexdir/tex/inputstack.h
  } in_state_record;
  
  extern in_state_record *input_stack;
-@@ -56,6 +72,53 @@
+@@ -56,6 +72,75 @@
  #  define  line_catcode_table cur_input.cattable_field
  #  define  line_partial cur_input.partial_field
  
@@ -430,6 +800,28 @@ diff -ruN a/luatexdir/tex/inputstack.h b/luatexdir/tex/inputstack.h
 +extern int input_clock_call_count;
 +extern unsigned int input_clock_intern(unsigned int parent, unsigned int tag);
 +extern void input_clock_trace_end(void);
++extern int input_clock_cs_lookup(const int *name, int len);
++extern unsigned int input_clock_cs_place(int p, int *kind);
++extern int input_clock_cs_next(int p);
++extern int input_clock_cs_name(int p, int *name, int max);
++extern int input_clock_cs_text(int p, int *text, int max);
++extern int input_clock_catcode(int c);
++typedef struct { unsigned int clock; int p, old; unsigned int old_place; } input_clock_change;
++extern input_clock_change *input_clock_changes;
++extern int input_clock_change_count;
++extern void input_clock_eqtb_change(int p);
++extern void input_clock_catcode_change(int h, int c, int old);
++typedef struct {
++    unsigned int raised, guilty, ctx;
++    int cs, text, text_len;
++} input_clock_error;
++extern input_clock_error *input_clock_errors;
++extern int input_clock_error_count;
++extern char *input_clock_error_texts;
++extern void input_clock_error_begin(int lines);
++extern void input_clock_error_char(int c);
++extern void input_clock_error_end_line(void);
++extern void input_clock_error_record(void);
 +
 +/*tex
 +    The place of the next byte read at the current level.
@@ -462,6 +854,26 @@ diff -ruN a/luatexdir/tex/mainbody.c b/luatexdir/tex/mainbody.c
      if (tracing_stats_par > 0) {
          if (callback_id == 0) {
              /*tex
+diff -ruN a/luatexdir/tex/maincontrol.c b/luatexdir/tex/maincontrol.c
+--- a/luatexdir/tex/maincontrol.c	2026-11-05 17:30:49.934397867 +0900
++++ b/luatexdir/tex/maincontrol.c	2026-11-05 18:59:00.040517992 +0900
+@@ -4151,6 +4151,8 @@
+         else if (interaction == error_stop_mode)
+             wake_up_terminal();
+         tprint_nl("> ");
++        /*tex The meaning of a macro on the next line: */
++        input_clock_error_begin(2);
+         if (cur_cs != 0) {
+             sprint_cs(cur_cs);
+             print_char('=');
+@@ -4212,6 +4214,7 @@
+         else if (interaction == error_stop_mode)
+             wake_up_terminal();
+         tprint_nl("> ");
++        input_clock_error_begin(1);
+         token_show(temp_token_head);
+         flush_list(token_link(temp_token_head));
+         goto COMMON_ENDING;
 diff -ruN a/luatexdir/tex/mlist.c b/luatexdir/tex/mlist.c
 --- a/luatexdir/tex/mlist.c	2026-11-05 17:30:41.074421859 +0900
 +++ b/luatexdir/tex/mlist.c	2026-11-05 17:57:46.245726926 +0900
@@ -484,6 +896,38 @@ diff -ruN a/luatexdir/tex/mlist.c b/luatexdir/tex/mlist.c
                  protect_glyph_node(p);
                  reset_attributes(p, node_attr(nucleus(q)));
                 /*tex 
+diff -ruN a/luatexdir/tex/printing.c b/luatexdir/tex/printing.c
+--- a/luatexdir/tex/printing.c	2026-11-05 17:30:41.074696671 +0900
++++ b/luatexdir/tex/printing.c	2026-11-05 18:59:00.040012385 +0900
+@@ -134,6 +134,7 @@
+ 
+ void print_ln(void)
+ {
++    input_clock_error_end_line();
+     switch (selector) {
+         case no_print:
+             break;
+@@ -243,6 +244,7 @@
+             return;
+         }
+     }
++    input_clock_error_char(s);
+     switch (selector) {
+         case no_print:
+             break;
+@@ -436,6 +438,12 @@
+     int newlinechar = (lua_only == 1) ? 10 : new_line_char_par;
+     int dolog = 0;
+     int doterm = 0;
++    const char *t;
++    for (t = sss; *t; t++)
++        if (*t == newlinechar)
++            input_clock_error_end_line();
++        else
++            input_clock_error_char((unsigned char) *t);
+     switch (selector) {
+         case no_print:
+             return;
 diff -ruN a/luatexdir/tex/texfileio.c b/luatexdir/tex/texfileio.c
 --- a/luatexdir/tex/texfileio.c	2026-11-05 17:30:41.074880018 +0900
 +++ b/luatexdir/tex/texfileio.c	2026-11-05 17:33:19.851991715 +0900
@@ -669,6 +1113,56 @@ diff -ruN a/luatexdir/tex/texnodes.h b/luatexdir/tex/texnodes.h
  #  define math_list(a)          vlink((a)+2)
  
  /* accessors for the |delimiter|-style two-word subnode fields */
+diff -ruN a/luatexdir/tex/textcodes.c b/luatexdir/tex/textcodes.c
+--- a/luatexdir/tex/textcodes.c	2026-11-05 17:30:41.075108247 +0900
++++ b/luatexdir/tex/textcodes.c	2026-11-05 18:59:00.038952823 +0900
+@@ -51,6 +51,7 @@
+         s = new_sa_tree(CATCODESTACK, 1, sa_value);
+         catcode_heads[h] = s;
+     }
++    input_clock_catcode_change(h, n, get_sa_item(s, n).int_value);
+     sa_value.int_value = (int) v;
+     set_sa_item(s, n, sa_value, gl);
+ }
+@@ -70,14 +71,37 @@
+     return (halfword) get_sa_item(s, n).int_value;
+ }
+ 
++/*tex
++    As |restore_sa_stack|, for the current table, with the changes recorded
++    for the input clock.
++*/
++
++static void input_clock_restore_cat_codes(sa_tree head, int h, int gl)
++{
++    sa_stack_item st;
++    if (head->stack == NULL)
++        return;
++    while (head->stack_ptr > 0 && abs(head->stack[head->stack_ptr].level) >= gl) {
++        st = head->stack[head->stack_ptr];
++        if (st.level > 0) {
++            input_clock_catcode_change(h, st.code, get_sa_item(head, st.code).int_value);
++            rawset_sa_item(head, st.code, st.value);
++        }
++        (head->stack_ptr)--;
++    }
++}
++
+ void unsave_cat_codes(int h, quarterword gl)
+ {
+     int k;
+     if (h > catcode_max)
+         catcode_max = h;
+     for (k = 0; k <= catcode_max; k++) {
+-        if (catcode_heads[k] != NULL)
++        if (catcode_heads[k] != NULL) {
++            if (k == h)
++                input_clock_restore_cat_codes(catcode_heads[k], h, gl);
+             restore_sa_stack(catcode_heads[k], gl);
++        }
+     }
+ }
+ 
 diff -ruN a/luatexdir/tex/textoken.c b/luatexdir/tex/textoken.c
 --- a/luatexdir/tex/textoken.c	2026-11-05 17:30:41.075147426 +0900
 +++ b/luatexdir/tex/textoken.c	2026-11-05 18:11:04.633506951 +0900

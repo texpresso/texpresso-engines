@@ -5,7 +5,8 @@ knows where each glyph of its output comes from in the input: the place
 of its character, a position of the *input clock*. This is the feature
 TeXpresso's XeTeX has (`tools/xetex-input-clock.patch`), for the caret,
 the selection and clicks between a source and its preview. For now it is
-native LuaTeX only, checked here; texpresso.app does not use it yet.
+checked here, native and wasm (`WASM=DIR`); texpresso.app does not use
+it yet.
 
 ## 1. What it is
 
@@ -45,6 +46,20 @@ native LuaTeX only, checked here; texpresso.app does not use it yet.
   `dvigen.c`). Other DVI readers do not know them: strip them first
   (`tools/xdv-strip-tags`).
 
+- **The driver's queries and histories**, with the API of XeTeX's patch
+  (`engine_retcon.c` in TeXpresso): the control sequences
+  (`input_clock_cs_lookup`, `_next`, `_name`, `_text`, and `_place`: where
+  the current meaning was given, the place of the name in the definition,
+  `place eqtb hh.v.RH` in `luatex.tags`), the catcodes of the current
+  table (`input_clock_catcode`), the history of the changes of both
+  (`input_clock_changes`: hooks in `eq_define`, `geq_define`, `unsave`,
+  `set_cat_code`, `unsave_cat_codes`), and the errors
+  (`input_clock_errors`: the message captured from the "! " to the end of
+  its line in `tprint`, `print_char` and `print_ln`, recorded at `error()`;
+  the place where it was raised, the token at fault, the context; `\show`
+  messages too). Names are code points; the hash's are UTF-8, active
+  characters prefixed by U+FFFF.
+
 The synctex fields of the glyphs no longer hold synctex's data: LuaTeX's
 own SyncTeX is wrong for glyphs with this patch.
 
@@ -75,6 +90,15 @@ The contexts: each call should be at the name of a macro. On big100,
 option `letterpaper`), whose name token has the place of the last
 character read, as in XeTeX; up to 42 calls deep.
 
+The meanings: on big100, 21,996 control sequences have a place: 9,015
+at their name, 8,007 at another control sequence (defined through a
+parameter: `\DeclareRobustCommand\bf` defines `\bf␣`), 4,290 elsewhere
+(defined by macros of the format, whose name tokens have no place: the
+last character read, as for `\csname`), 684 in pseudo files. 725,621
+changes (51,416 of catcodes), about 11 MB. The errors and `\show` are
+captured with their messages and places (a test document with an
+undefined control sequence, `\show`, `\errmessage`).
+
 With `TAG_CHECK=1` the tags are checked at every read (hello: 40 million
 reads, big100: 2.3 billion; 0 mismatches). `tools/luatex/check` runs the
 random walks on a `TAGS=1` build as on any other: the DVIs, tags included,
@@ -86,11 +110,18 @@ the contexts, 7.40 s against 6.85 s without checkpoints (+8%), 9.83 s
 against 8.91 s with one every 10 steps (+10%); the clock alone (without
 the tag pass) is about +3%.
 
+**wasm** (`TAGS=1 WASM=...`): the same counts as native on big100 (the
+clock differs, the format being made by the compartment), and the DVI is
+the native one once its tags are stripped. The walks are clean (the four of
+`tools/luatex/check`, and big100 with two other seeds), with `TAG_CHECK=1`
+too (15.5 billion reads, 0 mismatches). First pass of big100, single
+runs: 9.20 s against 8.70 s without tags, 11.73 s against 11.40 s with a
+checkpoint every 10 steps.
+
 ## 3. Not done yet
 
-- The errors, the history of the meanings and catcodes, and the queries
-  of the driver that XeTeX's patch has.
 - The lines of `\read`, of `\scantokens` and of Lua strings as their own
   files (they are pseudo, file -1, here).
-- wasm, the import pipeline (`tools/luatex/import` builds without the
-  clock), and texpresso.app.
+- The import pipeline (`tools/luatex/import` builds without the clock; its
+  comparison with upstream would strip the operations 250), and
+  texpresso.app.
