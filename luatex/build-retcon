@@ -33,7 +33,8 @@
 # at run time traces it for tools/luatex/clock-check. With TAGS=1 (implies
 # CLOCK=1), the tags of commode carry the places along the tokens
 # (luatex.tags), and TAG_CHECK=1 checks them.
-# With PATCH_ONLY=1, only the patches, applied verbosely (tools/luatex/import).
+# With PATCH_ONLY=1, only the patches, applied verbosely (tools/luatex/import);
+# with CLOCK=1 or TAGS=1 too, the clock patch.
 set -e
 if [ $# -ne 2 ]; then sed -n '2,31s/^# \{0,1\}//p' "$0"; exit 2; fi
 T=$(cd "$(dirname "$0")" && pwd); C=$(cd "$T/../.." && pwd)
@@ -45,23 +46,31 @@ cp "$L/source/texk/web2c/luatexdir/tex/maincontrol.c" "$L/source/texk/web2c/luat
   "$L/source/texk/web2c/luatexdir/luapeg/lpeg.c" "$K/patched/"
 # PATCH_ONLY=1: the patches applied verbosely (offsets, fuzz, rejects in
 # OUT_DIR/patched), each even if the other fails, and nothing more
+[ -z "${TAGS:-}" ] || CLOCK=1
+# the whole of luatexdir, with the files of luatexdir.patch, for the clock
+clock_tree() {
+  cp -r "$L/source/texk/web2c/luatexdir" "$K/patched/luatexdir"
+  cp "$K/patched/maincontrol.c" "$K/patched/luatexdir/tex/"
+  cp "$K/patched/luastuff.c" "$K/patched/luatexdir/lua/"
+  cp "$K/patched/lpeg.c" "$K/patched/luatexdir/luapeg/"
+}
 if [ -n "${PATCH_ONLY:-}" ]; then
   rc=0
   for p in lua53 luatexdir; do
     echo "== $p.patch"
     (cd "$K/patched" && patch -p1 --no-backup-if-mismatch < "$T/$p.patch") || rc=1
   done
+  if [ -n "${CLOCK:-}" ]; then
+    echo "== luatex-input-clock.patch"
+    clock_tree
+    (cd "$K/patched" && patch -p1 --no-backup-if-mismatch < "$T/luatex-input-clock.patch") || rc=1
+  fi
   exit $rc
 fi
 (cd "$K/patched" && patch -s -p1 < "$T/lua53.patch" && patch -s -p1 < "$T/luatexdir.patch")
-[ -z "${TAGS:-}" ] || CLOCK=1
 tags=
 if [ -n "${CLOCK:-}" ]; then
-  # the whole of luatexdir, with the files of luatexdir.patch, then the clock
-  cp -r "$L/source/texk/web2c/luatexdir" "$K/patched/luatexdir"
-  cp "$K/patched/maincontrol.c" "$K/patched/luatexdir/tex/"
-  cp "$K/patched/luastuff.c" "$K/patched/luatexdir/lua/"
-  cp "$K/patched/lpeg.c" "$K/patched/luatexdir/luapeg/"
+  clock_tree
   (cd "$K/patched" && patch -s -p1 < "$T/luatex-input-clock.patch")
   [ -z "${TAGS:-}" ] || tags="-tags $T/luatex.tags${TAG_CHECK:+ -tag-check}"
 fi

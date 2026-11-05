@@ -13,9 +13,11 @@
 #   upstream    extracted in OUT_DIR/upstream, built as upstream does
 #               (build.sh --nojit --nostrip --parallel), the units of the
 #               compartment built again under bear: build/compile_commands.json
-#   patches     lua53.patch and luatexdir.patch on a copy of their files,
-#               verbosely: offsets, fuzz and rejects (OUT_DIR/native/patched)
-#   native      build-retcon: commode with luatex.trail, compiled, linked
+#   patches     lua53.patch, luatexdir.patch and luatex-input-clock.patch
+#               on a copy of their files, verbosely: offsets, fuzz and
+#               rejects (OUT_DIR/native/patched)
+#   native      build-retcon: commode with luatex.trail, the input clock and
+#               the tags (TAGS=1, luatex.tags), compiled, linked
 #   check       tools/luatex/check on it (random walks against a run
 #               without checkpoint, times of big100)
 #   wasm-libs   build-wasm-libs: the outside libraries for wasm32
@@ -23,19 +25,22 @@
 #   check-wasm  tools/luatex/check on it
 #   compare     the DVIs of the documents of the checks by the unmodified
 #               LuaTeX, the native and the wasm compartments: all identical
+#               once the tags (operations 250) are stripped, which they
+#               must have
 # A stage done leaves a stamp in OUT_DIR/stamps and is skipped the next
 # time; running a stage again removes the stamps of the stages after it.
 # Variables:
 #   STAGES      the stages to consider (default: all of them)
 #   FORCE       stages run again although done ("all": every one)
 #   NO_WASM=1   without the wasm stages (also without emcc)
+#   PLAIN=1     the compartments without the input clock and the tags
 #   STRESS=1    the stress walks of the checks too (15 minutes more each)
 #   PREVIOUS    OUT_DIR of an earlier import: the boundary reports compared
 #   TRAIL_CFLAGS, JOBS  given to build-retcon and build-wasm-libs
 # Logs in OUT_DIR/logs/STAGE.log, a summary in OUT_DIR/summary.txt. Stops
 # at the first stage that fails, with the end of its log.
 set -e
-if [ $# -ne 2 ]; then sed -n '2,39s/^# \{0,1\}//p' "$0"; exit 2; fi
+if [ $# -ne 2 ]; then sed -n '2,44s/^# \{0,1\}//p' "$0"; exit 2; fi
 T=$(cd "$(dirname "$0")" && pwd); C=$(cd "$T/../.." && pwd)
 SOURCE=$1
 mkdir -p "$2"; O=$(cd "$2" && pwd)
@@ -53,6 +58,8 @@ command -v dune > /dev/null || eval "$(opam env)"
 if [ -d "$SOURCE" ]; then U=$(cd "$SOURCE" && pwd); else U=$O/upstream; fi
 B=$U/build
 SUMMARY=$O/summary.txt
+# the builds: with the input clock and the tags, unless PLAIN
+if [ -n "${PLAIN:-}" ]; then clock=; else clock=1; fi
 
 has() { case " $1 " in *" $2 "*) return 0 ;; esac; return 1; }
 # The stamps of the stages after $1
@@ -133,7 +140,7 @@ EOF
 
 stage_patches() {
   rc=0
-  PATCH_ONLY=1 "$T/build-retcon" "$U" "$O/native" || rc=1
+  PATCH_ONLY=1 CLOCK=$clock "$T/build-retcon" "$U" "$O/native" || rc=1
   echo "summary: $(grep -c '^Hunk .* succeeded' "$O/logs/patches.log" || true) hunks moved" \
     "($(grep -c 'with fuzz' "$O/logs/patches.log" || true) with fuzz)," \
     "$(grep -c '^Hunk .* FAILED' "$O/logs/patches.log" || true) failed"
@@ -144,7 +151,7 @@ stage_patches() {
 # build TARGET_DIR [WASM_DIR]: build-retcon, then what it says
 build() {
   k=$1
-  WASM=${2:-} "$T/build-retcon" "$U" "$k" || {
+  WASM=${2:-} TAGS=$clock CLOCK= TAG_CHECK= "$T/build-retcon" "$U" "$k" || {
     [ ! -s "$k/warnings.txt" ] || { echo "boundary: the end of $k/warnings.txt:"; tail -5 "$k/warnings.txt"; }
     return 1; }
   [ -x "$k/luatex" ] || { echo "no $k/luatex"; return 1; }
@@ -171,13 +178,16 @@ stage_check_wasm() { check "$O/wasm" "$O/check-wasm" 1 check-wasm; }
 
 # The unmodified LuaTeX on the documents of the checks, with the format
 # of the native check, compared with the runs without checkpoint of the
-# checks (ref-DOC)
+# checks (ref-DOC): with the clock, those have tags (operations 250, which
+# no other DVI reader knows), stripped by xdv-strip-tags first; the bytes
+# of the tags may change which movements TeX encodes as w, x, y or z, so
+# the same operations with movements encoded otherwise are the same
 stage_compare() {
   . "$T/texlive-env.sh"
   F=$O/check-native/fmt/lualatex.fmt
   [ -f "$F" ] || { echo "no $F: run the check stage first"; return 1; }
   rc=0 same=0 all=0
-  for doc in hello long big100; do
+  for doc in hello long big100 clock; do
     d=$O/compare/$doc; rm -rf "$d"; mkdir -p "$d"; cp "$T/docs/$doc.tex" "$d/"
     (cd "$d" && "$B/texk/web2c/luatex" --fmt="$F" --output-format=dvi -progname=lualatex \
        -interaction=nonstopmode "$doc.tex" > stdout.txt 2>&1) || true
@@ -185,11 +195,17 @@ stage_compare() {
       r=$O/check-$k/ref-$doc/$doc.dvi
       [ -f "$r" ] || continue
       all=$((all + 1))
-      if cmp -s "$d/$doc.dvi" "$r"; then same=$((same + 1)); echo "$doc: $k identical"
+      if [ -n "$clock" ]; then
+        runs=$(python3 "$C/tools/xdv-strip-tags" -runs "$r" | wc -l)
+        if [ "$runs" -eq 0 ]; then rc=1; echo "$doc: $k has no tags ($r)"; continue; fi
+        if python3 "$C/tools/xdv-strip-tags" -same "$d/$doc.dvi" "$r"; then
+          same=$((same + 1)); echo "$doc: $k identical once its $runs operations 250 are stripped"
+        else rc=1; echo "$doc: $k DIFFERS, its tags stripped ($d/$doc.dvi, $r)"; fi
+      elif cmp -s "$d/$doc.dvi" "$r"; then same=$((same + 1)); echo "$doc: $k identical"
       else rc=1; echo "$doc: $k DIFFERS ($d/$doc.dvi, $r)"; fi
     done
   done
-  echo "summary: $same of $all DVIs identical to the unmodified LuaTeX"
+  echo "summary: $same of $all DVIs identical to the unmodified LuaTeX${clock:+, their tags stripped}"
   return $rc
 }
 

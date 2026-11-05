@@ -133,6 +133,9 @@ checkpoint every 10 steps.
 
 ## 3. Not done yet
 
-- The import pipeline (`tools/luatex/import` builds without the clock; its
-  comparison with upstream would strip the operations 250), and
-  texpresso.app.
+- texpresso.app.
+
+The import pipeline builds with the clock and the tags
+(doc/luatex-import.md): on 1.27.11, the walks are clean native and wasm,
+and the 8 DVIs (hello, long, big100, clock; native and wasm) are
+upstream's once their tags are stripped.

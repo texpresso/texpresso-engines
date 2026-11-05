@@ -16,8 +16,8 @@ upstream ─ configure + build (build.sh), compartment units again under bear
    │          → build/compile_commands.json, generated C (mplib), headers
    ├─ native headers ──────────────┐
    └─ wasm32 headers + outside libs ┤   (build-wasm-libs)
-patches (lua53, luatexdir) ─────────┤
-annotations (luatex.trail) ─────────┤
+patches (lua53, luatexdir, clock) ──┤
+annotations (luatex.trail, .tags) ──┤
                        commode per target (build-retcon) ─ cc / emcc ─ link
                                                                      ─ checks
                                                                      ─ compare
@@ -52,8 +52,11 @@ the compartment:
    label of `main_control` for `-resume`, an empty `ffi` library since
    luaffi is dropped for wasm, LPeg's capture array zeroed).
 2. **Instrumentation for an editor**: the input clock and the tags in the
-   output. None yet for LuaTeX (XeTeX has `tools/xetex-input-clock.patch`
-   and op 250 in XDV). This is engine work, not specific to a host.
+   output, `luatex-input-clock.patch` with the annotations of
+   `luatex.tags` (doc/luatex-clock.md; XeTeX has
+   `tools/xetex-input-clock.patch`), and op 250 in the DVI. This is
+   engine work, not specific to a host. The import builds with it
+   (`TAGS=1`), unless `PLAIN=1`.
 3. **The host boundary**: how files are found and read, where the output
    goes, the polls. This should not be patches: it is the primitives of
    the compartment (`alias` and primitive annotations) and the driver that
@@ -85,6 +88,7 @@ Variables:
 | `STAGES` | the stages to consider, default all (section 3) |
 | `FORCE` | stages to run again although done; `all` for every one |
 | `NO_WASM=1` | no wasm stages (also implied without `emcc`) |
+| `PLAIN=1` | the compartments without the input clock and the tags |
 | `STRESS=1` | the stress walks of `check` too (about 15 minutes more each) |
 | `PREVIOUS` | `OUT_DIR` of an earlier import: the boundary reports are compared |
 | `TRAIL_CFLAGS`, `JOBS` | passed to `build-retcon` and `build-wasm-libs` |
@@ -122,7 +126,10 @@ anything else.
 ### patches
 
 Applies `lua53.patch` and `luatexdir.patch`, verbosely, to a copy of their
-files in `OUT_DIR/native/patched` (`build-retcon` with `PATCH_ONLY=1`).
+files in `OUT_DIR/native/patched` (`build-retcon` with `PATCH_ONLY=1`),
+then `luatex-input-clock.patch` to a copy of the whole of `luatexdir`
+with the files of `luatexdir.patch` (`patched/luatexdir`; not with
+`PLAIN=1`).
 The summary counts the hunks that moved (offset), those applied with fuzz,
 and those rejected.
 
@@ -143,7 +150,10 @@ for `luatexdir.patch`:
 and for `lua53.patch`, `a/lua53` from `$S/libs/lua53/lua53-src/src` and
 `b/lua53` from `patched/lua53`, with `diff -ru`. Remove the `.rej` and
 `.orig` files first. The list of files copied is in `build-retcon`: a
-patch touching a new file needs it added there.
+patch touching a new file needs it added there. For
+`luatex-input-clock.patch`, `a/luatexdir` is upstream's `luatexdir`
+with the three files of `luatexdir.patch` copied in, `b/luatexdir` the
+fixed `patched/luatexdir`, and `diff -ruN a b` from their parent.
 
 ### native
 
@@ -212,15 +222,30 @@ exceptions, `tools/wasm/flags.sh`).
 
 Runs the unmodified LuaTeX (`upstream/build/texk/web2c/luatex`) on the
 documents of the checks with the native check's format, and compares its
-DVIs with the runs without checkpoint of both checks (`ref-DOC`). All
-must be identical: DVI is what matters (the PDF backend is not checked).
+DVIs with the runs without checkpoint of both checks (`ref-DOC`). DVI is
+what matters (the PDF backend is not checked). The compartments' DVIs
+have the tags of the glyphs, operations 250 that no other DVI reader
+knows: each must have some, and must be the upstream DVI once
+`tools/xdv-strip-tags` removes them. Either byte for byte, or the same
+operations with movements encoded otherwise: the bytes of the tags are in
+TeX's movement buffer, and change which earlier `right` and `down` it can
+still turn into `w`, `x`, `y` or `z` ones (the amounts are the same).
+With `PLAIN=1`, the DVIs must be identical.
+
+*A DVI differs once stripped*: the clock patch changed what is typeset,
+not only the tags (a node made or freed differently, a glyph whose
+fields moved). `tools/xdv-strip-tags -runs` lists the tags; compare the
+two DVIs with `dvitype` after stripping to find the first page that
+differs.
 
 ## 4. After an import
 
 - `OUT_DIR/summary.txt`: what each stage reported, and the report's
   sections, compared with `PREVIOUS`'s when given.
-- Not covered yet, to do by hand or in later stages: tags and the input
-  clock for LuaTeX (none yet), polls inside a step (a long Lua callback is
+- `tools/luatex/clock-check` on a trace (doc/luatex-clock.md) says
+  whether the tags still land on their characters; the import does not
+  run it (it needs fontTools).
+- Not covered yet, to do by hand or in later stages: polls inside a step (a long Lua callback is
   not interruptible), the kpathsea calls as primitives of a host, and the
   formats of the bundles of an application (made by the compartment itself:
   the compartment reads only its own formats).
