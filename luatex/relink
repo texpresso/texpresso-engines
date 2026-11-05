@@ -8,6 +8,7 @@ T=$(cd "$(dirname "$0")" && pwd); C=$(cd "$T/../.." && pwd)
 B=$(cd "$1" && pwd)/build; K=$2
 if [ -n "${WASM:-}" ]; then
   WASM=$(cd "$WASM" && pwd); cc=emcc
+  [ -z "${WASM_EH:-}" ] || cc="emcc -fwasm-exceptions -sSUPPORT_LONGJMP=wasm"
 else cc=gcc; fi
 tag=; [ -z "${TAGS:-}" ] || tag=$K/retcon_tag.o
 W=$B/texk/web2c
@@ -45,7 +46,7 @@ if [ -n "${LIB:-}" ]; then
   # kpathsea's headers, for the shims of the driver (kpse_def_inst)
   mkdir -p "$lib/include/kpathsea"
   kb=$B; [ -z "${WASM:-}" ] || kb=$WASM/build
-  cp "$B"/../source/texk/kpathsea/*.h "$kb"/texk/kpathsea/c-auto.h "$kb"/texk/kpathsea/paths.h "$lib/include/kpathsea/"
+  cp "$B"/../source/texk/kpathsea/*.h "$kb"/texk/kpathsea/*.h "$lib/include/kpathsea/"
   cp "$K/compartment.h" "$C/runtime/retcon_trail.h" "$C/runtime/retcon_io.h" "$T/retcon_clock.h" "$lib/include/"
   echo "Compartment library: $lib ($(wc -l < "$lib/exports.txt") symbols exported)"
   exit 0
@@ -60,7 +61,7 @@ if [ -n "${WASM:-}" ]; then
   em++ -o "$K/luatex.js" "$K"/obj/*.o "$K/prims.o" "$K/entries.o" \
     "$K/retcon_trail.o" "$K/retcon_io.o" $tag "$K/walk.o" "$K/kpse-io.o" \
     "$WASM"/lib/libzzip.a "$WASM"/lib/libpng.a "$WASM"/lib/libpplib.a "$WASM"/lib/libz.a \
-    "$WASM"/lib/lib.a "$WASM"/lib/libkpathsea.a -O2 -sNODERAWFS=1 -sALLOW_MEMORY_GROWTH=1 \
+    "$WASM"/lib/lib.a "$WASM"/lib/libkpathsea.a ${WASM_EH:+-fwasm-exceptions -sSUPPORT_LONGJMP=wasm} -O2 -sNODERAWFS=1 -sALLOW_MEMORY_GROWTH=1 \
     -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=8MB -sEXIT_RUNTIME=1 -sMALLOC=none --pre-js "$wasm/pre.js" \
     ${WASM_LDEXTRA:-} 2> "$K/link.txt" || { echo "link failed"; grep -m5 'undefined' "$K/link.txt"; exit 1; }
   printf '#!/bin/sh\nexec node --stack-size=8000 "%s" "$@"\n' "$K/luatex.js" > "$K/luatex"

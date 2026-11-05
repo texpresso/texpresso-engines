@@ -27,6 +27,8 @@
 # wasm32-emscripten), against the headers and the outside libraries of
 # tools/luatex/build-wasm-libs in DIR; OUT_DIR/luatex runs it with node.
 # Its automatic variables are zeroed (RETCON_INIT= to keep them as they are).
+# With WASM_EH=1 too, setjmp/longjmp by wasm exceptions (the libraries made
+# with build-wasm-libs WASM_EH=1): for the app of TeXpresso (LIB=DIR).
 # With CLOCK=1, the input clock (luatex-input-clock.patch, on a copy of
 # luatexdir in OUT_DIR/patched/luatexdir): the place of each token read, in
 # the glyph nodes, and in the DVI (operations 250); INPUT_CLOCK_TRACE=FILE
@@ -90,6 +92,7 @@ if [ -n "${WASM:-}" ]; then
   # its memory, which the hash sees: what the outside left there
   # differs in the replays (natively, in registers, it happened not to)
   kcflags=${RETCON_INIT--ftrivial-auto-var-init=zero}
+  [ -z "${WASM_EH:-}" ] || kcflags="$kcflags -fwasm-exceptions -sSUPPORT_LONGJMP=wasm"
   # the include directories of the build: its headers for wasm32
   awk -v b="$B/" -v w="$WASM/build/" '(p == "-I" || p == "-iquote" || p == "-isystem") && index($0, b) == 1 \
     { $0 = w substr($0, length(b) + 1) } { print; p = $0 }' "$K/args.txt" > "$K/args.wasm"
@@ -110,6 +113,6 @@ for f in "$K"/src/*.c; do
 done; wait
 echo "compiled: $(ls "$K/obj" | wc -l) objects, $(grep -c 'error' "$K/compile.txt" || true) errors"
 # the compartment's exit ends the step of the walk
-$cc -std=gnu11 -O2 -w -Dexit=retcon_trail_exit -I "$K" -c "$K/prims.c" -o "$K/prims.o"
-$cc -std=gnu11 -O2 -w -I "$K" -I "$C/runtime" -c "$K/entries.c" -o "$K/entries.o"
+$cc -std=gnu11 -O2 -w $kcflags -Dexit=retcon_trail_exit -I "$K" -c "$K/prims.c" -o "$K/prims.o"
+$cc -std=gnu11 -O2 -w $kcflags -I "$K" -I "$C/runtime" -c "$K/entries.c" -o "$K/entries.o"
 exec "$T/relink" "$L" "$K"

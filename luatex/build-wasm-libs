@@ -7,13 +7,17 @@
 #
 # OUT_DIR gets build/, the headers of the native build (LUATEX_DIR/build)
 # for a target of 32-bit longs and pointers (their SIZEOF_ macros), for the
-# compiles of the compartment too, and lib/, the archives.
+# compiles of the compartment too, and lib/, the archives. With WASM_EH=1,
+# setjmp/longjmp by wasm exceptions (as the app of TeXpresso needs: a JSPI
+# suspension cannot cross the JS calls of the default), for build-retcon
+# WASM_EH=1.
 
 set -e
-if [ $# -ne 2 ]; then sed -n '2,10s/^# \{0,1\}//p' "$0"; exit 2; fi
+if [ $# -ne 2 ]; then sed -n '2,13s/^# \{0,1\}//p' "$0"; exit 2; fi
 L=$(cd "$1" && pwd); B=$L/build; S=$L/source
 mkdir -p "$2"; O=$(cd "$2" && pwd)
 jobs=${JOBS:-$(nproc)}
+eh=; [ -z "${WASM_EH:-}" ] || eh="-fwasm-exceptions -sSUPPORT_LONGJMP=wasm"
 
 # the headers of the build
 rm -rf "$O/build"; mkdir -p "$O/build" "$O/lib" "$O/obj"
@@ -39,7 +43,7 @@ lib() {
     [ -n "$f" ] || { echo "no source for $m"; exit 1; }
     echo "$f"
   done | xargs -P "$jobs" -I {} sh -c 'emcc -O2 -w -DHAVE_CONFIG_H "$@" -c {} -o "$0/$(basename {} .c).o"' \
-    "$O/obj/$name" "$@"
+    "$O/obj/$name" $eh "$@"
   rm -f "$O/lib/$name.a"; emar qcs "$O/lib/$name.a" "$O/obj/$name"/*.o
 }
 
