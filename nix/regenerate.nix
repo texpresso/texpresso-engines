@@ -13,7 +13,7 @@ pkgs.mkShell {
   nativeBuildInputs = [
     ocaml.ocaml ocaml.dune_3 ocaml.findlib ocaml.menhir
     pkgs.pkg-config pkgs.bear pkgs.python3 pkgs.perl pkgs.curl pkgs.cacert pkgs.git
-    pkgs.gnumake pkgs.which pkgs.file
+    pkgs.gnumake pkgs.which pkgs.file pkgs.rsync
     win.stdenv.cc win.buildPackages.binutils
   ];
   buildInputs = [

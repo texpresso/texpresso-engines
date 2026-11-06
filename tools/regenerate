@@ -33,6 +33,11 @@ case $TARGET in
   *) echo "TARGET=$TARGET: not a target of commode"; exit 2 ;;
 esac
 
+# (in the pinned environment, a copy of commode: its _build is that of
+# another OCaml)
+if [ "${PINNED:-}" = 1 ]; then
+  rsync -a --delete --exclude /_build "$C/" "$W/commode/"; C=$W/commode
+fi
 command -v dune > /dev/null || eval "$(opam env)"
 (cd "$C" && dune build bin/boundary_main.exe)
 rev=$(git -C "$C" rev-parse --short HEAD 2>/dev/null || echo unknown)
