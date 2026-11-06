@@ -40,6 +40,8 @@
 # compile_commands.json (win/build-luatex.sh of the tex-playground).
 # With LIB=DIR (and TAGS=1), a library for the app of TeXpresso instead of the
 # walk (see relink), without its stdio and kpathsea, which the driver gives.
+# With PRUNE=1, the units have only the declarations their definitions need
+# (boundary -prune): without the rest of the headers.
 # With PATCH_ONLY=1, only the patches, applied verbosely (tools/luatex/import);
 # with CLOCK=1 or TAGS=1 too, the clock patch.
 set -e
@@ -114,7 +116,7 @@ fi
 cd "$B/texk/web2c"
 "$C/_build/default/bin/boundary_main.exe" $system -report "$K/report.txt" \
   -header "$K/prims.h" -defaults "$K/prims.c" -interface "$K/compartment.h" -out-dir "$K/src" \
-  -trail "$K/entries.c" -io -resume main_control:big_switch -annotations "$T/luatex.trail" $tags \
+  -trail "$K/entries.c" -io -resume main_control:big_switch -annotations "$T/luatex.trail" $tags ${PRUNE:+-prune} \
   $(cat "$K/args.txt") > "$K/boundary.out" 2> "$K/warnings.txt"
 echo "boundary: $(ls "$K/src" | wc -l) units"
 for f in "$K"/src/*.c; do

@@ -58,6 +58,8 @@
 # With LIB=DIR (and TRAIL=1 TAGS=1), the compartment is written as a library
 # for the in-process engine of TeXpresso instead (see below), and nothing
 # is checked: tools/check-texpresso-retcon TEXPRESSO_DIR WORK_DIR x.
+# With PRUNE=1, the units have only the declarations their definitions need
+# (boundary -prune): without the rest of the headers.
 # With WASM=... too, the library is an archive for Emscripten, with the
 # link flags of the program in DIR/libs (as for the web app of TeXpresso).
 #
@@ -298,7 +300,7 @@ also=; case "$patch" in *xetex-input-clock.patch*)
     -I include -I layout -I dpx -I "$texpresso/src/include" $includes \
     -report "$k/report.txt" -header "$k/prims.h" -defaults "$k/prims.c" \
     -interface "$k/compartment.h" -interface-include "$k/main/tectonic_bridge_core.h" \
-    -out-dir "$k/src" $trail_flags $also \
+    -out-dir "$k/src" $trail_flags $also ${PRUNE:+-prune} \
     engine/*.c -outside dpx/*.c main/*.c 2> "$k/warnings.txt" )
 head -1 "$k/report.txt"; grep '^Primitive' "$k/report.txt"
 
