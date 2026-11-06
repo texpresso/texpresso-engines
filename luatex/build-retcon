@@ -37,7 +37,7 @@
 # (luatex.tags), and TAG_CHECK=1 checks them.
 # With MINGW=1, for Windows with MinGW-w64 (commode -target x86_64-mingw),
 # from the cross build LUATEX_DIR/build-windows64 and its
-# compile_commands.json (win/build-luatex.sh of the tex-playground).
+# compile_commands.json (tools/luatex/build-mingw).
 # With LIB=DIR (and TAGS=1), a library for the app of TeXpresso instead of the
 # walk (see relink), without its stdio and kpathsea, which the driver gives.
 # With PRUNE=1, the units have only the declarations their definitions need

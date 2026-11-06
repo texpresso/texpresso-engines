@@ -1,0 +1,40 @@
+#!/bin/sh
+# Cross-build LuaTeX for Windows (MinGW-w64) in its source tree, into
+# LUATEX_DIR/build-windows64, with the compile database of the units of
+# the compartment for build-retcon MINGW=1 (build-windows64/
+# compile_commands.json: for each unit of the native database,
+# build/compile_commands.json, made first by tools/luatex/import, its last
+# compile by the cross compiler, mingw-compile-db.py).
+#
+#   tools/luatex/build-mingw LUATEX_DIR
+#
+# With x86_64-w64-mingw32-gcc, gcc for the tools of the build, and bear.
+# - CC/CXX: a nix-shell exports CC=gcc, which configure would take for the
+#   host (Linux objects in build-windows64);
+# - zziplib: plugin.c gives read/write of the CRT (int, unsigned) as
+#   functions of zzip_ssize_t, which gcc 16 rejects (incompatible pointer
+#   types) and the first pass stops there;
+# - web2c: gcc 16 defaults to C23, whose unreachable() errors.h uses, but
+#   MinGW's stddef.h does not give it: -std=gnu17.
+# The pTeX variant of web2c's lib fails (no ptexenc): LuaTeX does not use it.
+# The logs are LUATEX_DIR/build-windows64*.log.
+set -e
+if [ $# -ne 1 ]; then sed -n '2,19s/^# \{0,1\}//p' "$0"; exit 2; fi
+T=$(cd "$(dirname "$0")" && pwd)
+cd "$1"
+[ -f build/compile_commands.json ] || { echo "$1: no build/compile_commands.json (tools/luatex/import)"; exit 1; }
+export CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32-g++ AR=x86_64-w64-mingw32-ar BUILDCC=gcc BUILDCXX=g++
+db=compile_commands-windows64.json
+rm -f "$db"
+bear --output "$db" -- ./build.sh --mingw64 --parallel > build-windows64.log 2>&1 || true
+relaxed="-g -O2 -Wno-error=incompatible-pointer-types"
+bear --append --output "$db" -- make -C build-windows64/libs/zziplib CFLAGS="$relaxed" > build-windows64-zzip.log 2>&1
+bear --append --output "$db" -- ./build.sh --mingw64 --parallel --make > build-windows64-2.log 2>&1 || true
+bear --append --output "$db" -- make -j"${JOBS:-$(nproc)}" -C build-windows64/texk/web2c luatex.exe \
+  CFLAGS="-std=gnu17 $relaxed" > build-windows64-3.log 2>&1
+[ -f build-windows64/texk/web2c/luatex.exe ] || { echo "no build-windows64/texk/web2c/luatex.exe"; exit 1; }
+# (bear does not record the compiles of these units of lib.a, but those of
+# their pTeX variant: again)
+bear --append --output "$db" -- make -B -C build-windows64/texk/web2c/lib openclose.o printversion.o \
+  CFLAGS="-std=gnu17 $relaxed" > build-windows64-4.log 2>&1
+python3 "$T/mingw-compile-db.py" .
