@@ -1,0 +1,5 @@
+The POSIX headers that TeXpresso's XeTeX driver (src/engine/main, the
+forked texpresso-xetex) includes and MinGW lacks, with the few names it
+uses: for the analysis of the boundary only (check-texpresso-retcon
+MINGW=...), which reads the driver as the outside of the compartment; the
+driver is not built for Windows.

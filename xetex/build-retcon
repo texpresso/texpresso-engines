@@ -44,6 +44,12 @@
 # of tools/wasm/build-texpresso in DIR, and run by node; the runtime is
 # then the allocator of the program (RETCON_TRAIL_HEAP).
 #
+# With MINGW=DIR (and LIB=...), the compartment is built for Windows with
+# MinGW-w64 (commode -target x86_64-mingw, x86_64-w64-mingw32-gcc and its
+# binutils), DIR being the objects of the engine built for it as in
+# TEXPRESSO_DIR/build (dpx, layout, engine); the libraries are found by
+# pkg-config, with the PKG_CONFIG_PATH of the caller.
+#
 # With TAGS=1 (and TRAIL=1), the compartment carries tags (lib/trail/tag.ml),
 # annotated by tools/texpresso-xetex.tags or TAG_ANNOTATIONS: the place in
 # the input of each token; with TAG_CHECK=1, hashes of the values, checked
@@ -259,10 +265,21 @@ if [ -n "${WASM:-}" ]; then
   includes=$WASM_INCLUDES
   cc="emcc -fwasm-exceptions -sSUPPORT_LONGJMP=wasm" nm=emnm system="-target wasm32-emscripten -cc-system-dirs emcc"
   cflags=$WASM_PORTS
+elif [ -n "${MINGW:-}" ]; then
+  [ -n "${LIB:-}" ] || { echo "MINGW needs LIB"; exit 2; }
+  ref=$(cd "$MINGW" && pwd) host=x86_64-w64-mingw32
+  # (harfbuzz/hb.h: the root of the headers of harfbuzz; the POSIX headers
+  # of the driver, which is only analyzed: tools/mingw-stubs; the vector
+  # intrinsics of gcc that winnt.h includes, unused: skipped by their guard)
+  includes="$(pkg-config --cflags-only-I $pkgs | sed 's/-I/-I /g') -I $(pkg-config --variable=includedir harfbuzz)
+    -I $tools/mingw-stubs"
+  cc=$host-gcc nm=$host-nm system="-target x86_64-mingw -cc-system-dirs $host-gcc -D _X86INTRIN_H_INCLUDED
+    -D _MMINTRIN_H_INCLUDED -D _XMMINTRIN_H_INCLUDED -D _EMMINTRIN_H_INCLUDED" cflags=
 else
   includes=$(pkg-config --cflags-only-I $pkgs | sed 's/-I/-I /g')
   cc=gcc nm=nm system="-cc-system-dirs gcc" cflags=
 fi
+ld=${host:+$host-}ld objcopy=${host:+$host-}objcopy
 echo "Analyzing the compartment (report: $k/report.txt)"
 # Without __GNUC__, graphite2 leaves this macro undefined
 # the engine, with the patches of ENGINE_PATCH applied in order
@@ -307,15 +324,19 @@ fi
 # the copied tectonic_bridge_core.h comes first
 driver_includes="-I $k/main -I $k -I $tools/../runtime -I $src/main -I $src/include -I $src/layout
   -I $src/dpx -I $texpresso/src/include $includes"
-if [ "${TRAIL:-0}" = 1 ]; then
+if [ "${TRAIL:-0}" = 1 ] && [ -z "${MINGW:-}" ]; then
   # the I/O of the driver goes through the runtime
   "$tools/../_build/default/bin/commode.exe" $system -io $driver_includes \
     "$k/main/main.c" -o "$k/main/main-io.c" 2>> "$k/warnings.txt"
   mv "$k/main/main-io.c" "$k/main/main.c"
 fi
+# (the driver is a program of the system: not for Windows, where only the
+# library is built)
+if [ -z "${MINGW:-}" ]; then
 for f in "$k"/main/*.c; do
   $cc -std=gnu11 -O2 $cflags $driver_includes -c "$f" -o "$k/main/$(basename "$f" .c).o"
 done
+fi
 ! grep -q 'xetexd\|^extern int xetex_tokens' "$k"/main/main.c "$k"/main/texpresso_protocol.c
 
 # undefined symbols of the compartment, besides the renamed primitives and the
@@ -349,12 +370,30 @@ if [ -n "${LIB:-}" ]; then
     emnm -g --defined-only "$lib/texpresso-retcon.a" 2>/dev/null | awk 'NF == 3 {print $3}' |
       grep -E "$exports" | sort -u > "$lib/exports.txt"
   else
-    ld -r -o "$lib/compartment-all.o" "$k"/obj/*.o "$k/prims.o" $runtime \
-      "$ref"/dpx/*.o "$ref"/layout/*.o \
-      "$ref/engine/teckit-Engine.o" "$ref/engine/xetex-XeTeXOTMath.o"
-    nm -g --defined-only "$lib/compartment-all.o" | awk 'NF == 3 {print $3}' |
+    cxx="$ref/layout/*.o $ref/engine/teckit-Engine.o $ref/engine/xetex-XeTeXOTMath.o"
+    # (COFF: ld -r separates the unwind tables of the COMDAT sections of C++
+    # from their code, the copy of libstdc++ then kept: the C++ objects,
+    # not transformed, stay apart in texpresso-retcon-cxx.a, the C symbols
+    # they use global)
+    if [ -n "${MINGW:-}" ]; then merged= ; else merged=$cxx; fi
+    $ld -r -o "$lib/compartment-all.o" "$k"/obj/*.o "$k/prims.o" $runtime \
+      "$ref"/dpx/*.o $merged
+    $nm -g --defined-only "$lib/compartment-all.o" | awk 'NF == 3 {print $3}' |
       grep -E "$exports" > "$lib/exports.txt"
-    objcopy --keep-global-symbols="$lib/exports.txt" "$lib/compartment-all.o" "$lib/texpresso-retcon.o"
+    keep=$lib/exports.txt
+    if [ -n "${MINGW:-}" ]; then
+      keep=$k/keep.txt
+      $nm -g --defined-only "$lib/compartment-all.o" | awk 'NF == 3 {print $3}' |
+        sort -u > "$k/c-defined.txt"
+      # (and the .refptr stubs of the data they use, COMDAT too)
+      { cat "$lib/exports.txt"
+        $nm -u $cxx | awk 'NF == 2 {print $2}' | sort -u | comm -12 - "$k/c-defined.txt"
+        grep '^\.refptr\.' "$k/c-defined.txt"
+      } > "$keep"
+      rm -f "$lib/texpresso-retcon-cxx.a"
+      ${host:+$host-}ar qcs "$lib/texpresso-retcon-cxx.a" $cxx
+    fi
+    $objcopy --keep-global-symbols="$keep" "$lib/compartment-all.o" "$lib/texpresso-retcon.o"
     rm "$lib/compartment-all.o"
   fi
   cp "$k/compartment.h" "$k/main/tectonic_bridge_core.h" "$tools/../runtime/retcon_trail.h" \
@@ -411,7 +450,7 @@ EOF2
     echo "$WASM_LIBS $WASM_PORTS -sMALLOC=none" > "$lib/libs"
     echo "Compartment library: $lib/texpresso-retcon.a ($(wc -l < "$lib/exports.txt") compartment symbols)"
   else
-    echo "-lm -lz $(pkg-config --libs $pkgs)" > "$lib/libs"
+    echo "${MINGW:+$lib/texpresso-retcon-cxx.a }-lm -lz $(pkg-config --libs $pkgs)" > "$lib/libs"
     echo "Compartment library: $lib/texpresso-retcon.o ($(wc -l < "$lib/exports.txt") symbols exported)"
   fi
   exit 0
