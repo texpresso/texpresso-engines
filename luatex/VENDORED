@@ -1,0 +1,6 @@
+From LuaTeX 1.27.11 (source/libs, source/texk/kpathsea), unmodified:
+- pplib: pplib-src/src (pplib 2.05, the tests pptest*.c aside); see pplib/README.md
+- zziplib: zziplib-src/zzip, the units of TeX Live's libzzip.a (0.13.72);
+  COPYING.LIB
+- include/kpathsea: the headers of kpathsea, with kpathsea.h and paths.h of
+  the build (c-auto.h, of configure, in config/TARGET)
