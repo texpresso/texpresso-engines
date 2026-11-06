@@ -116,10 +116,12 @@ if [ -n "${WASM:-}" ]; then
   mv "$K/args.wasm" "$K/args.txt"
 fi
 units="-out-dir $K/src"; [ -z "${SINGLE:-}" ] || units="-single $K/src/single.c"
+# (__FILE__ relative to the trees: the code does not depend on where they are)
+prefixes="-file-prefix-map $K/patched/= -file-prefix-map $L/="
 cd "$B/texk/web2c"
 "$C/_build/default/bin/boundary_main.exe" $system -report "$K/report.txt" \
   -header "$K/prims.h" -defaults "$K/prims.c" -interface "$K/compartment.h" \
-  $units \
+  $units $prefixes \
   -trail "$K/entries.c" -io -resume main_control:big_switch -annotations "$T/luatex.trail" $tags ${PRUNE:+-prune} \
   $(cat "$K/args.txt") > "$K/boundary.out" 2> "$K/warnings.txt"
 echo "boundary: $(ls "$K/src" | wc -l) units"
