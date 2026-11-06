@@ -5,11 +5,13 @@
 # runtime of the tags)
 set -e
 T=$(cd "$(dirname "$0")" && pwd); C=$(cd "$T/../.." && pwd)
-B=$(cd "$1" && pwd)/build; K=$2
+B=$(cd "$1" && pwd)/build${MINGW:+-windows64}; K=$2
 if [ -n "${WASM:-}" ]; then
   WASM=$(cd "$WASM" && pwd); cc=emcc
   [ -z "${WASM_EH:-}" ] || cc="emcc -fwasm-exceptions -sSUPPORT_LONGJMP=wasm"
+elif [ -n "${MINGW:-}" ]; then cc=x86_64-w64-mingw32-gcc
 else cc=gcc; fi
+host=${MINGW:+x86_64-w64-mingw32-} dl=" -ldl"; [ -z "${MINGW:-}" ] || dl=
 tag=; [ -z "${TAGS:-}" ] || tag=$K/retcon_tag.o
 W=$B/texk/web2c
 # LIB=DIR: the compartment as a library for the driver of TeXpresso's app
@@ -36,11 +38,11 @@ if [ -n "${LIB:-}" ]; then
       grep -E "$exports" | sort -u > "$lib/exports.txt"
     echo "$WASM/lib/libzzip.a $WASM/lib/libpng.a $WASM/lib/libpplib.a $WASM/lib/libz.a $WASM/lib/lib.a -sMALLOC=none" > "$lib/libs"
   else
-    ld -r -o "$lib/all.o" "$K"/obj/*.o "$K/entries.o" "$K/retcon_trail.o" "$K/retcon_tag.o"
-    nm -g --defined-only "$lib/all.o" | awk 'NF == 3 {print $3}' | grep -E "$exports" > "$lib/exports.txt"
-    objcopy --keep-global-symbols="$lib/exports.txt" "$lib/all.o" "$lib/luatex-retcon.o"
+    ${host}ld -r -o "$lib/all.o" "$K"/obj/*.o "$K/entries.o" "$K/retcon_trail.o" "$K/retcon_tag.o"
+    ${host}nm -g --defined-only "$lib/all.o" | awk 'NF == 3 {print $3}' | grep -E "$exports" > "$lib/exports.txt"
+    ${host}objcopy --keep-global-symbols="$lib/exports.txt" "$lib/all.o" "$lib/luatex-retcon.o"
     rm "$lib/all.o"
-    echo "$B/libs/zziplib/libzzip.a $B/libs/libpng/libpng.a $B/libs/pplib/libpplib.a $B/libs/zlib/libz.a $W/lib/lib.a -lm -ldl" > "$lib/libs"
+    echo "$B/libs/zziplib/libzzip.a $B/libs/libpng/libpng.a $B/libs/pplib/libpplib.a $B/libs/zlib/libz.a $W/lib/lib.a -lm$dl" > "$lib/libs"
   fi
   cp "$K/prims.c" "$K/prims.h" "$lib/"
   # kpathsea's headers, for the shims of the driver (kpse_def_inst)

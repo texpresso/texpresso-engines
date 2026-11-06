@@ -35,6 +35,9 @@
 # at run time traces it for tools/luatex/clock-check. With TAGS=1 (implies
 # CLOCK=1), the tags of commode carry the places along the tokens
 # (luatex.tags), and TAG_CHECK=1 checks them.
+# With MINGW=1, for Windows with MinGW-w64 (commode -target x86_64-mingw),
+# from the cross build LUATEX_DIR/build-windows64 and its
+# compile_commands.json (win/build-luatex.sh of the tex-playground).
 # With LIB=DIR (and TAGS=1), a library for the app of TeXpresso instead of the
 # walk (see relink), without its stdio and kpathsea, which the driver gives.
 # With PATCH_ONLY=1, only the patches, applied verbosely (tools/luatex/import);
@@ -42,7 +45,7 @@
 set -e
 if [ $# -ne 2 ]; then sed -n '2,33s/^# \{0,1\}//p' "$0"; exit 2; fi
 T=$(cd "$(dirname "$0")" && pwd); C=$(cd "$T/../.." && pwd)
-L=$(cd "$1" && pwd); B=$L/build
+L=$(cd "$1" && pwd); B=$L/build${MINGW:+-windows64}
 mkdir -p "$2"; K=$(cd "$2" && pwd)
 # (LIB, for relink: from here, which the build leaves)
 [ -z "${LIB:-}" ] || { mkdir -p "$LIB"; LIB=$(cd "$LIB" && pwd); export LIB; }
@@ -83,6 +86,16 @@ fi
 (cd "$C" && dune build bin/boundary_main.exe)
 WALK=1 PATCHED=$K/patched TREE=${CLOCK:+$K/patched/luatexdir} python3 "$T/boundary-args.py" "$B" > "$K/args.txt"
 cc=gcc system="-cc-system-dirs gcc" kcflags=
+if [ -n "${MINGW:-}" ]; then
+  # (the vector intrinsics of gcc, which winnt.h includes, unused: skipped
+  # by their guards, as for XeTeX)
+  # by their guards, as for XeTeX; in each group of flags, which
+  # -reset-flags resets)
+  cc=x86_64-w64-mingw32-gcc system="-target x86_64-mingw -cc-system-dirs $cc"
+  awk '{ print } $0 == "-reset-flags" { print "-D\n_X86INTRIN_H_INCLUDED\n-D\n_MMINTRIN_H_INCLUDED\n-D\n_XMMINTRIN_H_INCLUDED\n-D\n_EMMINTRIN_H_INCLUDED" }' \
+    "$K/args.txt" > "$K/args.mingw"
+  mv "$K/args.mingw" "$K/args.txt"
+fi
 if [ -n "${WASM:-}" ]; then
   WASM=$(cd "$WASM" && pwd)
   cc=emcc system="-target wasm32-emscripten -cc-system-dirs emcc"
