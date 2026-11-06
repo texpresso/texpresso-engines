@@ -1,13 +1,14 @@
 #!/bin/sh
 # Check the boundary analysis on TeXpresso's XeTeX engine: take the C files
-# of the engine (src/engine/engine/*.c) as the compartment, used by dvipdfmx and
+# of the engine (src/engines/xetex/source/engine/*.c) as the compartment, used by dvipdfmx and
 # the driver, write it with renamed primitives, check that the compartment
 # objects only depend on the primitives, link them with the default
 # primitives, the driver compiled against the interface of the compartment and
 # the other objects of the reference build, and compare typeset outputs
 # with the reference engine.
 #
-# The driver (src/engine/main) is compiled from copies, changed to reach the
+# The driver (tools/xetex-driver, the driver of forked processes TeXpresso
+# had) is compiled from copies, changed to reach the
 # compartment only through its interface, compartment.h: main.c includes it instead
 # of the engine headers and calls the setters, texpresso_protocol.c
 # includes it instead of declaring xetex_tokens, and tectonic_bridge_core.h,
@@ -55,6 +56,11 @@
 # the input of each token; with TAG_CHECK=1, hashes of the values, checked
 # at each read (the counts are printed at the end of the runs).
 #
+# With GENERATE=DIR (and TRAIL=1 TAGS=1), only the code generated, written
+# to DIR as TeXpresso has it (src/engines/xetex/generated/TARGET: src/*.c,
+# prims.c, prims.h, entries.c, compartment.h, tectonic_bridge_core.h), without
+# a reference engine, nor any check: for make regenerate of TeXpresso.
+#
 # With LIB=DIR (and TRAIL=1 TAGS=1), the compartment is written as a library
 # for the in-process engine of TeXpresso instead (see below), and nothing
 # is checked: tools/check-texpresso-retcon TEXPRESSO_DIR WORK_DIR x.
@@ -65,7 +71,8 @@
 #
 #   tools/check-texpresso-retcon TEXPRESSO_DIR WORK_DIR DOC...
 #
-# TEXPRESSO_DIR must contain a built reference engine. The report, the
+# The reference engine is built in WORK_DIR/reference by
+# tools/build-xetex-reference (or REF=DIR, one built before). The report, the
 # header of the primitives and their default implementation, and the
 # interface of the compartment are written to WORK_DIR/compartment.
 
@@ -81,8 +88,14 @@ mkdir -p "$2"; work=$(cd "$2" && pwd)
 shift 2
 
 boundary=${BOUNDARY:-$tools/../_build/default/bin/boundary_main.exe}
-src=$texpresso/src/engine
-ref=$texpresso/build
+src=$texpresso/src/engines/xetex/source
+driver=$tools/xetex-driver
+# the headers of TeXpresso the engine and the driver include
+txp="-I $texpresso/src/common -I $texpresso/src/system -I $texpresso/src/providers"
+ref=${REF:-$work/reference}
+if [ -z "${GENERATE:-}" ] && [ -z "${MINGW:-}" ] && [ -z "${WASM:-}" ] && [ ! -x "$ref/texpresso-xetex" ]; then
+  "$tools/build-xetex-reference" "$texpresso" "$ref"
+fi
 k=$work/compartment
 rm -rf "$k"; mkdir -p "$k/src" "$k/obj" "$k/main"
 
@@ -92,10 +105,10 @@ sed '/^extern bool in_initex_mode;$/d' "$src/include/tectonic_bridge_core.h" \
   > "$k/main/tectonic_bridge_core.h"
 sed -e 's|^#include "../engine/xetex-xetexd.h"$|#include "compartment.h"|' \
     -e "s/\\b\\($setters\\) = \\([a-z0-9]*\\);/compartment_set_\\1(\\2);/" \
-  "$src/main/main.c" > "$k/main/main.c"
+  "$driver/main.c" > "$k/main/main.c"
 sed 's|^extern int xetex_tokens;$|#include "compartment.h"|' \
-  "$src/main/texpresso_protocol.c" > "$k/main/texpresso_protocol.c"
-for f in "$src"/main/*.c; do
+  "$driver/texpresso_protocol.c" > "$k/main/texpresso_protocol.c"
+for f in "$driver"/*.c; do
   [ -e "$k/main/$(basename "$f")" ] || cp "$f" "$k/main/"
 done
 trail_flags=
@@ -269,7 +282,7 @@ if [ -n "${WASM:-}" ]; then
   cflags=$WASM_PORTS
 elif [ -n "${MINGW:-}" ]; then
   [ -n "${LIB:-}" ] || { echo "MINGW needs LIB"; exit 2; }
-  ref=$(cd "$MINGW" && pwd) host=x86_64-w64-mingw32
+  [ -n "${GENERATE:-}" ] || ref=$(cd "$MINGW" && pwd); host=x86_64-w64-mingw32
   # (harfbuzz/hb.h: the root of the headers of harfbuzz; the POSIX headers
   # of the driver, which is only analyzed: tools/mingw-stubs; the vector
   # intrinsics of gcc that winnt.h includes, unused: skipped by their guard)
@@ -287,7 +300,8 @@ echo "Analyzing the compartment (report: $k/report.txt)"
 # the engine, with the patches of ENGINE_PATCH applied in order
 # (tools/xetex-input-clock.patch; empty for none), in a copy of src/engine
 e=$k/engine-src; mkdir -p "$e"
-for d in include layout dpx main; do ln -s "$src/$d" "$e/$d"; done
+for d in include layout dpx; do ln -s "$src/$d" "$e/$d"; done
+ln -s "$driver" "$e/main"
 cp -r "$src/engine" "$e/engine"
 patch=${ENGINE_PATCH-$tools/xetex-input-clock.patch}
 for p in $patch; do patch -s -d "$e/engine" -p2 < "$p"; done
@@ -297,12 +311,21 @@ also=; case "$patch" in *xetex-input-clock.patch*)
   also=; for f in cs_lookup cs_place cs_next cs_name cs_text catcode; do
     also="$also -also-entry input_clock_$f"; done;; esac
 ( cd "$e" && "$boundary" $system -D '_gr2_tag_fn(a)=' $defines \
-    -I include -I layout -I dpx -I "$texpresso/src/include" $includes \
+    -I include -I layout -I dpx $txp $includes \
     -report "$k/report.txt" -header "$k/prims.h" -defaults "$k/prims.c" \
     -interface "$k/compartment.h" -interface-include "$k/main/tectonic_bridge_core.h" \
     -out-dir "$k/src" $trail_flags $also ${PRUNE:+-prune} \
     engine/*.c -outside dpx/*.c main/*.c 2> "$k/warnings.txt" )
 head -1 "$k/report.txt"; grep '^Primitive' "$k/report.txt"
+
+if [ -n "${GENERATE:-}" ]; then
+  [ "${TRAIL:-0}" = 1 ] && [ "${TAGS:-0}" = 1 ] || { echo "GENERATE needs TRAIL=1 TAGS=1"; exit 2; }
+  rm -rf "$GENERATE/src"; mkdir -p "$GENERATE/src"
+  cp "$k"/src/*.c "$GENERATE/src/"
+  cp "$k/prims.c" "$k/prims.h" "$k/entries.c" "$k/compartment.h" "$k/main/tectonic_bridge_core.h" "$GENERATE/"
+  echo "Generated: $GENERATE ($(ls "$k/src" | wc -l) units)"
+  exit 0
+fi
 
 for h in prims compartment; do
   echo "#include \"$h.h\"" > "$k/check-$h.c"
@@ -324,8 +347,8 @@ if [ "${TRAIL:-0}" = 1 ]; then
   done
 fi
 # the copied tectonic_bridge_core.h comes first
-driver_includes="-I $k/main -I $k -I $tools/../runtime -I $src/main -I $src/include -I $src/layout
-  -I $src/dpx -I $texpresso/src/include $includes"
+driver_includes="-I $k/main -I $k -I $tools/../runtime -I $driver -I $src/include -I $src/layout
+  -I $src/dpx $txp $includes"
 if [ "${TRAIL:-0}" = 1 ] && [ -z "${MINGW:-}" ]; then
   # the I/O of the driver goes through the runtime
   "$tools/../_build/default/bin/commode.exe" $system -io $driver_includes \
