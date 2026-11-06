@@ -1,0 +1,5 @@
+fontconfig on Windows: there is none (fontconfig 2.18 of nixpkgs does not
+build for MinGW), XeTeX gets a shim (fontconfig_shim.c, with no fonts: the
+documents name their fonts by file) and the header of fontconfig 2.18.3
+(include/fontconfig/fontconfig.h, unmodified, for its types; license:
+fontconfig's, MIT-style, in the header).

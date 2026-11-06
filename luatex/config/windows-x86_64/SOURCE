@@ -1,0 +1,2 @@
+The headers of configure of the LuaTeX build (kpathsea's c-auto.h,
+zziplib's _config.h and _msvc.h), for x86_64 Windows (MinGW-w64).
