@@ -9,6 +9,9 @@ alias xstrdup strdup
 # the file functions of kpathsea, on the handles of the restorable I/O
 # (temporary, until kpathsea is replaced by primitives)
 alias kpse_fopen_trace fopen
+# (Windows: kpathsea's opens of UTF-8 names)
+alias fsyscp_fopen fopen
+alias fsyscp_xfopen kpse_io_xfopen
 alias kpse_fclose_trace fclose
 alias xfclose kpse_io_xfclose
 alias xfseek kpse_io_xfseek
