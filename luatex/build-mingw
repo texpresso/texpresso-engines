@@ -34,7 +34,9 @@ bear --append --output "$db" -- make -j"${JOBS:-$(nproc)}" -C build-windows64/te
   CFLAGS="-std=gnu17 $relaxed" > build-windows64-3.log 2>&1
 [ -f build-windows64/texk/web2c/luatex.exe ] || { echo "no build-windows64/texk/web2c/luatex.exe"; exit 1; }
 # (bear does not record the compiles of these units of lib.a, but those of
-# their pTeX variant: again)
-bear --append --output "$db" -- make -B -C build-windows64/texk/web2c/lib openclose.o printversion.o \
+# their pTeX variant: again; removed rather than make -B, which would remake
+# the Makefile.in too, with automake)
+rm -f build-windows64/texk/web2c/lib/openclose.o build-windows64/texk/web2c/lib/printversion.o
+bear --append --output "$db" -- make -C build-windows64/texk/web2c/lib openclose.o printversion.o \
   CFLAGS="-std=gnu17 $relaxed" > build-windows64-4.log 2>&1
 python3 "$T/mingw-compile-db.py" .
