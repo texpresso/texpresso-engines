@@ -8,6 +8,7 @@
 let
   win = pkgs.pkgsCross.mingwW64;
   ocaml = pkgs.ocamlPackages;
+  tex = pkgs.texlive.bin.core;
 in
 pkgs.mkShell {
   nativeBuildInputs = [
@@ -15,6 +16,9 @@ pkgs.mkShell {
     pkgs.pkg-config pkgs.bear pkgs.python3 pkgs.perl pkgs.curl pkgs.cacert pkgs.git
     pkgs.gnumake pkgs.which pkgs.file pkgs.rsync
     win.stdenv.cc win.buildPackages.binutils
+    # the WEB tools the cross build of LuaTeX runs (tangle, ctangle, tie,
+    # otangle), which it does not build when cross-compiling
+    tex.web tex.cweb tex.tie tex.omegaware
   ];
   buildInputs = [
     ocaml.menhirLib ocaml.pprint ocaml.grenier ocaml.ppx_deriving
