@@ -41,7 +41,9 @@
 # With LIB=DIR (and TAGS=1), a library for the app of TeXpresso instead of the
 # walk (see relink), without its stdio and kpathsea, which the driver gives.
 # With PRUNE=1, the units have only the declarations their definitions need
-# (boundary -prune): without the rest of the headers.
+# (boundary -prune): without the rest of the headers. With SINGLE=1, the
+# compartment is one unit, src/single.c (boundary -single): what the outside
+# does not use is static.
 # With PATCH_ONLY=1, only the patches, applied verbosely (tools/luatex/import);
 # with CLOCK=1 or TAGS=1 too, the clock patch.
 set -e
@@ -113,9 +115,11 @@ if [ -n "${WASM:-}" ]; then
     { $0 = w substr($0, length(b) + 1) } { print; p = $0 }' "$K/args.txt" > "$K/args.wasm"
   mv "$K/args.wasm" "$K/args.txt"
 fi
+units="-out-dir $K/src"; [ -z "${SINGLE:-}" ] || units="-single $K/src/single.c"
 cd "$B/texk/web2c"
 "$C/_build/default/bin/boundary_main.exe" $system -report "$K/report.txt" \
-  -header "$K/prims.h" -defaults "$K/prims.c" -interface "$K/compartment.h" -out-dir "$K/src" \
+  -header "$K/prims.h" -defaults "$K/prims.c" -interface "$K/compartment.h" \
+  $units \
   -trail "$K/entries.c" -io -resume main_control:big_switch -annotations "$T/luatex.trail" $tags ${PRUNE:+-prune} \
   $(cat "$K/args.txt") > "$K/boundary.out" 2> "$K/warnings.txt"
 echo "boundary: $(ls "$K/src" | wc -l) units"
