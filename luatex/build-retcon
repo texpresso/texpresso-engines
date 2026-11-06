@@ -44,10 +44,12 @@
 # (boundary -prune): without the rest of the headers. With SINGLE=1, the
 # compartment is one unit, src/single.c (boundary -single): what the outside
 # does not use is static.
+# With GENERATE=DIR (and TAGS=1), only the code generated, written in DIR
+# (src/*.c, prims, entries, compartment.h): the generated tree of TeXpresso.
 # With PATCH_ONLY=1, only the patches, applied verbosely (tools/luatex/import);
 # with CLOCK=1 or TAGS=1 too, the clock patch.
 set -e
-if [ $# -ne 2 ]; then sed -n '2,33s/^# \{0,1\}//p' "$0"; exit 2; fi
+if [ $# -ne 2 ]; then sed -n '2,50s/^# \{0,1\}//p' "$0"; exit 2; fi
 T=$(cd "$(dirname "$0")" && pwd); C=$(cd "$T/../.." && pwd)
 L=$(cd "$1" && pwd); B=$L/build${MINGW:+-windows64}
 mkdir -p "$2"; K=$(cd "$2" && pwd)
@@ -125,6 +127,14 @@ cd "$B/texk/web2c"
   -trail "$K/entries.c" -io -resume main_control:big_switch -annotations "$T/luatex.trail" $tags ${PRUNE:+-prune} \
   $(cat "$K/args.txt") > "$K/boundary.out" 2> "$K/warnings.txt"
 echo "boundary: $(ls "$K/src" | wc -l) units"
+if [ -n "${GENERATE:-}" ]; then
+  [ -n "${TAGS:-}" ] || { echo "GENERATE needs TAGS=1"; exit 2; }
+  mkdir -p "$GENERATE"; rm -rf "$GENERATE/src"; mkdir -p "$GENERATE/src"
+  cp "$K"/src/*.c "$GENERATE/src/"
+  cp "$K/prims.c" "$K/prims.h" "$K/entries.c" "$K/compartment.h" "$GENERATE/"
+  echo "Generated: $GENERATE ($(ls "$K/src" | wc -l) units)"
+  exit 0
+fi
 for f in "$K"/src/*.c; do
   # without __GNUC__, glibc maps readdir to readdir64 by a macro: struct
   # dirent64 has the layout of struct dirent, but gcc 14 rejects the types
