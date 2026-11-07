@@ -1120,8 +1120,34 @@ diff -ruN -x '*.orig' luatexdir/dvi/xdvgen.c ../pb/luatexdir/dvi/xdvgen.c
 +}
 diff -ruN -x '*.orig' luatexdir/image/writeimg.c ../pb/luatexdir/image/writeimg.c
 --- a/luatexdir/image/writeimg.c	2026-11-08 07:36:24.790532689 +0900
-+++ b/luatexdir/image/writeimg.c	2026-11-08 07:36:29.721479707 +0900
-@@ -663,6 +663,9 @@
++++ b/luatexdir/image/writeimg.c	2026-11-08 08:16:47.896131187 +0900
+@@ -312,6 +312,25 @@
+             }
+             break;
+     }
++    /*tex
++        In the XDV mode the image is not written: its file is closed at once,
++        and the structures of libpng freed.
++    */
++    if (xdv_output) {
++        switch (img_type(idict)) {
++            case IMG_TYPE_PNG:
++                flush_png_info(idict);
++                break;
++            case IMG_TYPE_JPG:
++                flush_jpg_info(idict);
++                break;
++            case IMG_TYPE_JP2:
++                flush_jp2_info(idict);
++                break;
++            default:
++                break;
++        }
++    }
+     cur_file_name = NULL;
+     if (img_type(idict) == IMG_TYPE_NONE) {
+         img_state(idict) = DICT_NEW;
+@@ -663,6 +682,9 @@
  
  void pdf_write_image(PDF pdf, int n)
  {

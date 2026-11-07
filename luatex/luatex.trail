@@ -25,6 +25,11 @@ alias xfopen kpse_io_xfopen
 alias gzdopen kpse_io_gzdopen
 alias gzclose kpse_io_gzclose
 
+# the readers of images, libpng and pplib, on the handles of the restorable
+# I/O (temporary, until they are in the compartment)
+alias png_init_io kpse_io_png_init_io
+alias ppdoc_load kpse_io_ppdoc_load
+
 # the output buffers of the zlib streams
 # (temporary, until zlib is in the compartment)
 alias inflate kpse_io_inflate

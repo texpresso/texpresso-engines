@@ -1,0 +1,22 @@
+% Images read by LuaTeX in the PDF mode (check with OUTPUT=xdv): PNG and
+% JPEG by libpng and LuaTeX, PDF by pplib, plain, clipped (a box resource)
+% and rotated, with TikZ transparency (pgf's resources, filled at the end)
+\documentclass{article}
+\usepackage{graphicx,tikz}
+\begin{document}
+\section{Images}
+\includegraphics[width=3cm]{example-image-a.png}
+\includegraphics[width=3cm]{example-image-b.jpg}
+\includegraphics[width=3cm]{example-image.pdf}
+
+\includegraphics[width=3cm,clip,trim=1cm 1cm 1cm 1cm]{example-image-c.pdf}
+\includegraphics[width=2cm,angle=30]{example-image-a.png}
+\begin{tikzpicture}
+  \fill[blue,opacity=.5] (0,0) circle (1);
+  \fill[red,opacity=.5] (1,0) circle (1);
+\end{tikzpicture}
+\newpage
+\section{Again}
+\includegraphics[width=4cm]{example-image-a.png}
+\includegraphics[width=4cm,page=1]{example-image.pdf}
+\end{document}

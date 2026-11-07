@@ -23,10 +23,11 @@
 # - clock: errors, \show, \scantokens, tex.print and \read (for the input
 #   clock).
 # With OUTPUT=xdv, the documents in the PDF mode written as DVI
-# (--output-format=xdv, luatex-xdv.patch; a WORK_DIR of its own).
+# (--output-format=xdv, luatex-xdv.patch; a WORK_DIR of its own), and
+# images: PNG, JPEG and PDF images, read by LuaTeX in that mode.
 # Prints a line for each walk; exits 1 if one differs.
 set -e
-if [ $# -lt 3 ]; then sed -n '2,25s/^# \{0,1\}//p' "$0"; exit 2; fi
+if [ $# -lt 3 ]; then sed -n '2,27s/^# \{0,1\}//p' "$0"; exit 2; fi
 T=$(cd "$(dirname "$0")" && pwd)
 L=$(cd "$1" && pwd); K=$(cd "$2" && pwd); mkdir -p "$3"; W=$(cd "$3" && pwd); stress=$4
 E=$K/luatex
@@ -89,6 +90,7 @@ walk "hello 200/40" hello "dvi log stdout" RETCON_STEPS=200 RETCON_WALKS=40
 walk "long 2000/15" long "dvi log" RETCON_STEPS=2000 RETCON_WALKS=15
 walk "clock 100/30" clock "dvi log" RETCON_STEPS=100 RETCON_WALKS=30
 walk "big100 20000/20" big100 dvi RETCON_STEPS=20000 RETCON_WALKS=20
+[ "$OUT" != xdv ] || walk "images 300/30" images "dvi log" RETCON_STEPS=300 RETCON_WALKS=30
 
 # the first pass, summing the times of the steps (not the replays)
 d=$W/times; rm -rf "$d"; mkdir -p "$d"; cp "$T/docs/big100.tex" "$d/"

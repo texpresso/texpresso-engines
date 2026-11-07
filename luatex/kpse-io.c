@@ -145,3 +145,39 @@ int kpse_io_deflate(z_streamp s, int flush)
   if (s->next_out && s->avail_out) retcon_trail_store(s->next_out, s->avail_out);
   return deflate(s, flush);
 }
+
+/* The readers of images outside the compartment, libpng and pplib, read the
+   files through the handles of the restorable I/O: libpng by a read function
+   on the handle, pplib from a copy of the file in memory, which it frees
+   (temporary, until they are in the compartment) */
+typedef void (*png_read_fn)(void *png, unsigned char *data, size_t len);
+void png_set_read_fn(void *png, void *io, png_read_fn fn);
+void *png_get_io_ptr(const void *png);
+void png_error(const void *png, const char *message);
+void *ppdoc_mem(const void *data, size_t size);
+
+static void png_read(void *png, unsigned char *data, size_t len)
+{
+  if (retcon_io_fread(data, 1, len, png_get_io_ptr(png)) != len)
+    png_error(png, "Read Error");
+}
+
+void kpse_io_png_init_io(void *png, FILE *f)
+{
+  png_set_read_fn(png, f, png_read);
+}
+
+void *kpse_io_ppdoc_load(const char *name)
+{
+  FILE *f = retcon_io_fopen(name, "rb");
+  if (!f) return NULL;
+  size_t len = 0, cap = 65536;
+  unsigned char *data = malloc(cap);
+  for (size_t n; data && (n = retcon_io_fread(data + len, 1, cap - len, f)) > 0; ) {
+    len += n;
+    if (len == cap) data = realloc(data, cap *= 2);
+  }
+  retcon_io_fclose(f);
+  if (!data) fatal("malloc", name);
+  return ppdoc_mem(data, len);
+}
