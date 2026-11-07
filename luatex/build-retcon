@@ -34,7 +34,9 @@
 # the glyph nodes, and in the DVI (operations 250); INPUT_CLOCK_TRACE=FILE
 # at run time traces it for tools/luatex/clock-check. With TAGS=1 (implies
 # CLOCK=1), the tags of commode carry the places along the tokens
-# (luatex.tags), and TAG_CHECK=1 checks them.
+# (luatex.tags), and TAG_CHECK=1 checks them. CLOCK=1 also applies
+# luatex-xdv.patch: --output-format=xdv, the PDF mode of LuaTeX (its drivers,
+# \pdfextension...) written as DVI with the specials of dvipdfmx.
 # With MINGW=1, for Windows with MinGW-w64 (commode -target x86_64-mingw),
 # from the cross build LUATEX_DIR/build-windows64 and its
 # compile_commands.json (tools/luatex/build-mingw).
@@ -47,9 +49,9 @@
 # With GENERATE=DIR (and TAGS=1), only the code generated, written in DIR
 # (src/*.c, prims, entries, compartment.h): the generated tree of TeXpresso.
 # With PATCH_ONLY=1, only the patches, applied verbosely (tools/luatex/import);
-# with CLOCK=1 or TAGS=1 too, the clock patch.
+# with CLOCK=1 or TAGS=1 too, the clock and XDV patches.
 set -e
-if [ $# -ne 2 ]; then sed -n '2,50s/^# \{0,1\}//p' "$0"; exit 2; fi
+if [ $# -ne 2 ]; then sed -n '2,52s/^# \{0,1\}//p' "$0"; exit 2; fi
 T=$(cd "$(dirname "$0")" && pwd); C=$(cd "$T/../.." && pwd)
 L=$(cd "$1" && pwd); B=$L/build${MINGW:+-windows64}
 mkdir -p "$2"; K=$(cd "$2" && pwd)
@@ -79,6 +81,8 @@ if [ -n "${PATCH_ONLY:-}" ]; then
     echo "== luatex-input-clock.patch"
     clock_tree
     (cd "$K/patched" && patch -p1 --no-backup-if-mismatch < "$T/luatex-input-clock.patch") || rc=1
+    echo "== luatex-xdv.patch"
+    (cd "$K/patched" && patch -p1 --no-backup-if-mismatch < "$T/luatex-xdv.patch") || rc=1
   fi
   exit $rc
 fi
@@ -87,6 +91,7 @@ tags=
 if [ -n "${CLOCK:-}" ]; then
   clock_tree
   (cd "$K/patched" && patch -s -p1 < "$T/luatex-input-clock.patch")
+  (cd "$K/patched" && patch -s -p1 < "$T/luatex-xdv.patch")
   [ -z "${TAGS:-}" ] || tags="-tags $T/luatex.tags${TAG_CHECK:+ -tag-check}"
 fi
 (cd "$C" && dune build bin/boundary_main.exe)

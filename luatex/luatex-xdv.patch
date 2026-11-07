@@ -1,0 +1,1324 @@
+diff -ruN -x '*.orig' luatexdir/dvi/dvigen.c ../pb/luatexdir/dvi/dvigen.c
+--- a/luatexdir/dvi/dvigen.c	2026-11-08 07:36:24.813480104 +0900
++++ b/luatexdir/dvi/dvigen.c	2026-11-08 07:37:12.009194949 +0900
+@@ -1009,23 +1009,35 @@
+ 
+ static void dvi_font_def(internal_font_number f)
+ {
+-    char *fa;
++    char *fa, *xname = NULL;
+     oval = f - 1;
+     ocmd = fnt_def1;
+     out_cmd();
+-    dvi_out(font_check_0(f));
+-    dvi_out(font_check_1(f));
+-    dvi_out(font_check_2(f));
+-    dvi_out(font_check_3(f));
++    if (xdv_native_font(f)) {
++        /* In XDV mode, the fonts of luaotfload as its |dvi| module writes them */
++        xname = xdv_font_name(f);
++        if (strlen(xname) > 255)
++            formatted_error("backend","font name too long for DVI: %s",xname);
++        dvi_out('L');
++        dvi_out('u');
++        dvi_out('a');
++        dvi_out('F');
++    } else {
++        dvi_out(font_check_0(f));
++        dvi_out(font_check_1(f));
++        dvi_out(font_check_2(f));
++        dvi_out(font_check_3(f));
++    }
+     dvi_four(font_size(f));
+     dvi_four(font_dsize(f));
+     dvi_out(0);                 /* |font_area(f)| is unused */
+-    dvi_out(strlen(font_name(f)));
++    fa = xname != NULL ? xname : font_name(f);
++    dvi_out(strlen(fa));
+     /* Output the font name whose internal number is |f| */
+-    fa = font_name(f);
+     while (*fa != '\0') {
+         dvi_out(*fa++);
+     }
++    xfree(xname);
+ }
+ 
+ /*tex
+@@ -1423,12 +1435,16 @@
+     if (textdir_is_L(pdf->posstruct->dir)) {
+         ci = get_charinfo_whd(f, c);
+         /*tex movement optimization for |dir_*L*| */
+-        if ((font_encoding == 2) && (dvi_write_gid > 0))
++        if (xdv_native_font(f))
++            dvi_set(xdv_glyph_code(f, c), ci.wd);
++        else if ((font_encoding == 2) && (dvi_write_gid > 0))
+             dvi_set(char_index(f, c), ci.wd);
+         else
+             dvi_set(c, ci.wd);
+     } else {
+-        if ((font_encoding == 2) && (dvi_write_gid > 0))
++        if (xdv_native_font(f))
++            dvi_put(xdv_glyph_code(f, c));
++        else if ((font_encoding == 2) && (dvi_write_gid > 0))
+             dvi_put(char_index(f, c));
+         else
+             dvi_put(c);
+@@ -1470,6 +1486,24 @@
+     cur_length = 0;
+ }
+ 
++/*tex A special of the string |s| at the current position (for the XDV mode). */
++
++void dvi_special_string(PDF pdf, const char *s, size_t l)
++{
++    size_t k;
++    synch_dvi_with_pos(pdf->posstruct->pos);
++    if (l < 256) {
++        dvi_out(xxx1);
++        dvi_out(l);
++    } else {
++        dvi_out(xxx4);
++        dvi_four((int) l);
++    }
++    for (k = 0; k < l; k++) {
++        dvi_out(s[k]);
++    }
++}
++
+ /*tex
+ 
+ Here's an example of how these conventions are used. Whenever it is time to ship
+@@ -1708,3 +1742,7 @@
+ {
+     return dvi_gone;
+ }
++
++/*tex The PDF mode written as DVI (\.{--output-format=xdv}), in this unit. */
++
++#include "xdvgen.c"
+diff -ruN -x '*.orig' luatexdir/dvi/dvigen.h ../pb/luatexdir/dvi/dvigen.h
+--- a/luatexdir/dvi/dvigen.h	2026-11-08 07:36:24.813701230 +0900
++++ b/luatexdir/dvi/dvigen.h	2026-11-08 07:36:29.721083726 +0900
+@@ -47,6 +47,16 @@
+ extern void dvi_pop_list(PDF pdf, scaledpos *saved_pos, int *saved_loc);
+ extern void dvi_set_reference_point(PDF pdf, posstructure *refpoint);
+ 
++extern void dvi_special_string(PDF pdf, const char *s, size_t l);
++
++/*tex The PDF mode written as DVI (xdvgen.c). */
++
++extern int xdv_output;
++extern int xdv_native_font(internal_font_number f);
++extern int xdv_glyph_code(internal_font_number f, int c);
++extern char *xdv_font_name(internal_font_number f);
++extern void xdv_print(PDF pdf, int literal_mode, const char *s, size_t l);
++
+ /*tex Status information used in |lstatslib|. Not that useful. */
+ 
+ extern int dvi_get_status_ptr(PDF pdf);
+diff -ruN -x '*.orig' luatexdir/dvi/xdvgen.c ../pb/luatexdir/dvi/xdvgen.c
+--- a/luatexdir/dvi/xdvgen.c	1970-01-01 09:00:00.000000000 +0900
++++ b/luatexdir/dvi/xdvgen.c	2026-11-08 08:00:52.460014922 +0900
+@@ -0,0 +1,998 @@
++/*
++
++xdvgen.c: the PDF mode of LuaTeX written as DVI (--output-format=xdv)
++
++This file is part of LuaTeX.
++
++LuaTeX is free software; you can redistribute it and/or modify it under the terms
++of the GNU General Public License as published by the Free Software Foundation;
++either version 2 of the License, or (at your option) any later version.
++
++LuaTeX is distributed in the hope that it will be useful, but WITHOUT ANY
++WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
++PARTICULAR PURPOSE. See the GNU General Public License for more details.
++
++You should have received a copy of the GNU General Public License along with
++LuaTeX; if not, see <http://www.gnu.org/licenses/>.
++
++*/
++
++/*tex
++
++With |--output-format=xdv|, \.{\\outputmode} is 1: the frontend is the one of
++the PDF mode (\.{\\pdfextension}, \.{\\saveboxresource}, the drivers of LaTeX
++for the PDF mode, \LUA\ code testing |tex.outputmode|), but the backend writes a
++DVI file, with the specials of dvipdfmx for what PDF mode does beyond glyphs
++and rules:
++
++\startitemize
++\item literals: \.{pdf:literal [direct]}; save, restore and setmatrix:
++      \.{x:gsave}, \.{x:grestore}, \.{pdf:literal a b c d 0 0 cm};
++\item color stacks: \.{pdfcolorstackinit} and \.{pdfcolorstack};
++\item objects (\.{\\pdfextension obj}, \.{pdf.obj}): \.{pdf:obj},
++      \.{pdf:stream}, \.{pdf:fstream}, where the object numbered $n$ is
++      \.{@luatex}$n$ (\.{n 0 R} is rewritten in the code given to the specials);
++\item box resources: forms (\.{pdf:bxobj}, \.{pdf:exobj}, \.{pdf:uxobj}),
++      image resources: \.{pdf:image};
++\item annotations and links: \.{pdf:ann}, \.{pdf:bann}, \.{pdf:eann};
++      destinations: \.{pdf:dest};
++\item the page size: \.{pdf:pagesize}; the page resources:
++      \.{pdf:put @resources}.
++\stopitemize
++
++The objects, forms and color stacks made since the last page are written at
++the beginning of the next one (the specials of dvipdfmx are in pages); those
++made after the last page, and the document-wide entries (outlines, the
++catalog, the info dictionary), are not written. The DVI writer is the one of
++the DVI mode (dvigen.c), with the fonts of luaotfload named as its |dvi| module
++names them, \.{[file]:options}, and their glyphs by index.
++
++*/
++
++#include "ptexlib.h"
++#include "lua/luatex-api.h"
++
++int xdv_output = 0;
++
++/*tex A growing string. */
++
++typedef struct {
++    char *s;
++    size_t l;
++    size_t size;
++} xdv_buf;
++
++static void xb_add(xdv_buf *b, const char *s, size_t l)
++{
++    if (b->l + l + 1 > b->size) {
++        b->size = b->size * 2 + l + 64;
++        b->s = xrealloc(b->s, b->size);
++    }
++    memcpy(b->s + b->l, s, l);
++    b->l += l;
++    b->s[b->l] = 0;
++}
++
++static void xb_puts(xdv_buf *b, const char *s)
++{
++    xb_add(b, s, strlen(s));
++}
++
++static void xb_printf(xdv_buf *b, const char *fmt, ...)
++{
++    char tmp[256];
++    va_list args;
++    int n;
++    va_start(args, fmt);
++    n = vsnprintf(tmp, sizeof tmp, fmt, args);
++    va_end(args);
++    if (n >= (int) sizeof tmp)
++        n = (int) sizeof tmp - 1;
++    xb_add(b, tmp, (size_t) n);
++}
++
++static void xb_free(xdv_buf *b)
++{
++    xfree(b->s);
++    b->l = b->size = 0;
++}
++
++/*tex A dimension in points, for the specials. */
++
++static void xb_pt(xdv_buf *b, scaled s)
++{
++    xb_printf(b, "%.5fpt", (double) s / 65536.0);
++}
++
++/*tex A string of \PDF. */
++
++static void xb_pdfstring(xdv_buf *b, const char *s, size_t l)
++{
++    size_t i;
++    xb_add(b, "(", 1);
++    for (i = 0; i < l; i++) {
++        if (s[i] == '(' || s[i] == ')' || s[i] == '\\')
++            xb_add(b, "\\", 1);
++        xb_add(b, s + i, 1);
++    }
++    xb_add(b, ")", 1);
++}
++
++/*tex
++
++    \PDF\ code with its references to objects, \.{n 0 R}, made references to
++    the names of dvipdfmx, \.{@luatexn}. Strings are copied as they are.
++
++*/
++
++static int is_pdf_delim(int c)
++{
++    return c == 0 || c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\f'
++        || c == '(' || c == ')' || c == '<' || c == '>' || c == '[' || c == ']'
++        || c == '{' || c == '}' || c == '/' || c == '%';
++}
++
++static int is_pdf_space(int c)
++{
++    return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\f';
++}
++
++static void xb_code(xdv_buf *b, const char *s, size_t l)
++{
++    size_t i = 0, j, k;
++    while (i < l) {
++        unsigned char c = (unsigned char) s[i];
++        if (c == '(') {
++            /*tex A literal string, with its balanced parentheses and escapes. */
++            int depth = 0;
++            j = i;
++            while (j < l) {
++                if (s[j] == '\\') {
++                    j += 2;
++                    continue;
++                }
++                if (s[j] == '(')
++                    depth++;
++                else if (s[j] == ')' && --depth == 0) {
++                    j++;
++                    break;
++                }
++                j++;
++            }
++            if (j > l)
++                j = l;
++            xb_add(b, s + i, j - i);
++            i = j;
++        } else if ((c == '<' || c == '>') && i + 1 < l && s[i + 1] == c) {
++            /*tex A dictionary delimiter. */
++            xb_add(b, s + i, 2);
++            i += 2;
++        } else if (c == '<') {
++            /*tex A hexadecimal string. */
++            j = i;
++            while (j < l && s[j] != '>')
++                j++;
++            if (j < l)
++                j++;
++            xb_add(b, s + i, j - i);
++            i = j;
++        } else if (c >= '0' && c <= '9' && (i == 0 || is_pdf_delim((unsigned char) s[i - 1]))) {
++            /*tex A number: a reference when followed by a generation and \.{R}. */
++            j = i;
++            while (j < l && s[j] >= '0' && s[j] <= '9')
++                j++;
++            k = j;
++            if (k < l && is_pdf_space((unsigned char) s[k])) {
++                while (k < l && is_pdf_space((unsigned char) s[k]))
++                    k++;
++                if (k < l && s[k] >= '0' && s[k] <= '9') {
++                    while (k < l && s[k] >= '0' && s[k] <= '9')
++                        k++;
++                    if (k < l && is_pdf_space((unsigned char) s[k])) {
++                        while (k < l && is_pdf_space((unsigned char) s[k]))
++                            k++;
++                        if (k < l && s[k] == 'R' && (k + 1 == l || is_pdf_delim((unsigned char) s[k + 1]))) {
++                            xb_puts(b, "@luatex");
++                            xb_add(b, s + i, j - i);
++                            i = k + 1;
++                            continue;
++                        }
++                    }
++                }
++            }
++            xb_add(b, s + i, j - i);
++            i = j;
++        } else {
++            xb_add(b, s + i, 1);
++            i++;
++        }
++    }
++}
++
++/*tex A token list as a string (expanded first for the late nodes). */
++
++static char *xdv_tokens(halfword toks, int late, size_t *len)
++{
++    int old_setting = selector;
++    halfword h;
++    char *s;
++    if (toks == null) {
++        *len = 0;
++        return xstrdup("");
++    }
++    if (late) {
++        expand_macros_in_tokenlist(toks);
++        h = token_link(def_ref);
++    } else {
++        h = token_link(toks);
++    }
++    selector = new_string;
++    show_token_list(h, null, -1);
++    selector = old_setting;
++    if (late)
++        flush_list(def_ref);
++    *len = cur_length;
++    s = xmalloc(cur_length + 1);
++    memcpy(s, cur_string, cur_length);
++    s[cur_length] = 0;
++    cur_length = 0;
++    return s;
++}
++
++static void xb_toks(xdv_buf *b, halfword toks, int code)
++{
++    size_t l;
++    char *s = xdv_tokens(toks, 0, &l);
++    if (code)
++        xb_code(b, s, l);
++    else
++        xb_add(b, s, l);
++    xfree(s);
++}
++
++/*tex A string of the \LUA\ registry. */
++
++static void xb_luaref(xdv_buf *b, int ref, int code)
++{
++    size_t l;
++    const char *s;
++    lua_rawgeti(Luas, LUA_REGISTRYINDEX, ref);
++    if (lua_type(Luas, -1) == LUA_TSTRING) {
++        s = lua_tolstring(Luas, -1, &l);
++        if (code)
++            xb_code(b, s, l);
++        else
++            xb_add(b, s, l);
++    }
++    lua_pop(Luas, 1);
++}
++
++/*tex A string of the table of \PDF\ values set from \LUA\ (|pdf.setpageresources|). */
++
++static void xb_table_string(xdv_buf *b, const char *key)
++{
++    size_t l;
++    const char *s;
++    lua_rawgeti(Luas, LUA_REGISTRYINDEX, lua_key_index(pdf_data));
++    lua_rawget(Luas, LUA_REGISTRYINDEX);
++    lua_pushstring(Luas, key);
++    lua_rawget(Luas, -2);
++    if (lua_type(Luas, -1) == LUA_TSTRING) {
++        s = lua_tolstring(Luas, -1, &l);
++        xb_code(b, s, l);
++    }
++    lua_pop(Luas, 2);
++}
++
++static void xdv_special(PDF pdf, xdv_buf *b)
++{
++    dvi_special_string(pdf, b->s, b->l);
++}
++
++static void xdv_special_at(PDF pdf, scaledpos pos, xdv_buf *b)
++{
++    scaledpos saved = pdf->posstruct->pos;
++    pdf->posstruct->pos = pos;
++    dvi_special_string(pdf, b->s, b->l);
++    pdf->posstruct->pos = saved;
++}
++
++static void xdv_special_str(PDF pdf, const char *s)
++{
++    dvi_special_string(pdf, s, strlen(s));
++}
++
++/*tex Literals, save, restore, setmatrix. */
++
++static void xdv_out_literal(PDF pdf, halfword p)
++{
++    xdv_buf b = { NULL, 0, 0 };
++    xb_puts(&b, pdf_literal_mode(p) == set_origin ? "pdf:literal " : "pdf:literal direct ");
++    if (pdf_literal_type(p) == normal) {
++        size_t l;
++        char *s = xdv_tokens(pdf_literal_data(p), subtype(p) == pdf_late_literal_node, &l);
++        xb_add(&b, s, l);
++        xfree(s);
++    } else if (pdf_literal_type(p) == lua_refid_literal) {
++        xb_luaref(&b, pdf_literal_data(p), 0);
++    }
++    xdv_special(pdf, &b);
++    xb_free(&b);
++}
++
++static void xdv_out_save(PDF pdf, halfword p)
++{
++    (void) p;
++    xdv_special_str(pdf, "x:gsave");
++}
++
++static void xdv_out_restore(PDF pdf, halfword p)
++{
++    (void) p;
++    xdv_special_str(pdf, "x:grestore");
++}
++
++static void xdv_out_setmatrix(PDF pdf, halfword p)
++{
++    xdv_buf b = { NULL, 0, 0 };
++    xb_puts(&b, "pdf:literal ");
++    xb_toks(&b, pdf_setmatrix_data(p), 0);
++    xb_puts(&b, " 0 0 cm");
++    xdv_special(pdf, &b);
++    xb_free(&b);
++}
++
++/*tex |pdf.print| at shipout time. */
++
++void xdv_print(PDF pdf, int literal_mode, const char *s, size_t l)
++{
++    xdv_buf b = { NULL, 0, 0 };
++    if (global_shipping_mode == NOT_SHIPPING)
++        return;
++    xb_puts(&b, literal_mode == set_origin ? "pdf:literal " : "pdf:literal direct ");
++    xb_add(&b, s, l);
++    xdv_special(pdf, &b);
++    xb_free(&b);
++}
++
++/*tex Color stacks. */
++
++static int xdv_colorstacks_written = 0;
++
++static void xdv_out_colorstack(PDF pdf, halfword p)
++{
++    xdv_buf b = { NULL, 0, 0 };
++    int cmd = pdf_colorstack_cmd(p);
++    xb_printf(&b, "pdfcolorstack %d ", (int) pdf_colorstack_stack(p));
++    switch (cmd) {
++        case colorstack_set:
++        case colorstack_push:
++            {
++                size_t l;
++                char *s = xdv_tokens(pdf_colorstack_data(p), 0, &l);
++                xb_puts(&b, cmd == colorstack_set ? "set " : "push ");
++                xb_pdfstring(&b, s, l);
++                xfree(s);
++            }
++            break;
++        case colorstack_pop:
++            xb_puts(&b, "pop");
++            break;
++        default:
++            xb_puts(&b, "current");
++            break;
++    }
++    xdv_special(pdf, &b);
++    xb_free(&b);
++}
++
++static void xdv_write_colorstacks(PDF pdf)
++{
++    int n = colorstackused();
++    for (; xdv_colorstacks_written < n; xdv_colorstacks_written++) {
++        xdv_buf b = { NULL, 0, 0 };
++        int literal_mode;
++        boolean page;
++        const char *init = colorstack_init_literal(xdv_colorstacks_written, &literal_mode, &page);
++        xb_printf(&b, "pdfcolorstackinit %d ", xdv_colorstacks_written);
++        if (page)
++            xb_puts(&b, "page ");
++        if (literal_mode == direct_always || literal_mode == direct_page)
++            xb_puts(&b, "direct ");
++        xb_pdfstring(&b, init, strlen(init));
++        xdv_special(pdf, &b);
++        xb_free(&b);
++    }
++}
++
++/*tex
++
++    Objects, forms: those made since the last page, written at the beginning of
++    a page. |xdv_written| marks the object numbers done, |xdv_scanned| is the
++    last one looked at, and the objects reserved without their data yet
++    (\.{reserveobjnum}) wait in |xdv_waiting|.
++
++*/
++
++static char *xdv_written = NULL;
++static int xdv_written_size = 0;
++static int xdv_scanned = 0;
++static int *xdv_waiting = NULL;
++static int xdv_waiting_count = 0;
++static int xdv_waiting_size = 0;
++
++static int xdv_is_written(int k)
++{
++    return k < xdv_written_size && xdv_written[k];
++}
++
++static void xdv_set_written(int k)
++{
++    if (k >= xdv_written_size) {
++        int n = xdv_written_size;
++        xdv_written_size = 2 * k + 64;
++        xdv_written = xrealloc(xdv_written, (size_t) xdv_written_size);
++        memset(xdv_written + n, 0, (size_t) (xdv_written_size - n));
++    }
++    xdv_written[k] = 1;
++}
++
++static void xdv_wait(int k)
++{
++    if (xdv_waiting_count == xdv_waiting_size) {
++        xdv_waiting_size = 2 * xdv_waiting_size + 16;
++        xdv_waiting = xrealloc(xdv_waiting, (size_t) xdv_waiting_size * sizeof(int));
++    }
++    xdv_waiting[xdv_waiting_count++] = k;
++}
++
++static void xdv_write_obj(PDF pdf, int k)
++{
++    xdv_buf b = { NULL, 0, 0 };
++    int is_file = obj_obj_is_file(pdf, k);
++    if (obj_obj_is_stream(pdf, k)) {
++        /*tex \.{pdf:stream @name (data) <<dict>>}, or \.{pdf:fstream} for a file */
++        xb_printf(&b, "pdf:%s @luatex%d ", is_file ? "fstream" : "stream", k);
++        lua_rawgeti(Luas, LUA_REGISTRYINDEX, obj_obj_data(pdf, k));
++        if (lua_type(Luas, -1) == LUA_TSTRING) {
++            size_t l;
++            const char *s = lua_tolstring(Luas, -1, &l);
++            xb_pdfstring(&b, s, l);
++        }
++        lua_pop(Luas, 1);
++        if (obj_obj_stream_attr(pdf, k) != LUA_NOREF) {
++            xb_puts(&b, " <<");
++            xb_luaref(&b, obj_obj_stream_attr(pdf, k), 1);
++            xb_puts(&b, ">>");
++            luaL_unref(Luas, LUA_REGISTRYINDEX, obj_obj_stream_attr(pdf, k));
++            obj_obj_stream_attr(pdf, k) = LUA_NOREF;
++        }
++    } else if (is_file) {
++        /*tex Not a stream: the file is the object (rare); left out. */
++        xb_free(&b);
++        return;
++    } else {
++        xb_printf(&b, "pdf:obj @luatex%d ", k);
++        xb_luaref(&b, obj_obj_data(pdf, k), 1);
++    }
++    xdv_special(pdf, &b);
++    xb_free(&b);
++    luaL_unref(Luas, LUA_REGISTRYINDEX, obj_obj_data(pdf, k));
++    obj_obj_data(pdf, k) = LUA_NOREF;
++}
++
++/*tex
++
++    A form: its box, output at the current position between \.{pdf:bxobj}
++    and \.{pdf:exobj}, then its attributes and resources.
++
++*/
++
++static void xdv_write_form(PDF pdf, int k)
++{
++    xdv_buf b = { NULL, 0, 0 };
++    halfword p = obj_xform_box(pdf, k);
++    posstructure *saved = pdf->posstruct;
++    posstructure localpos;
++    int saved_mode = global_shipping_mode;
++    xb_printf(&b, "pdf:bxobj @luatex%d width ", k);
++    xb_pt(&b, obj_xform_width(pdf, k));
++    xb_puts(&b, " height ");
++    xb_pt(&b, obj_xform_height(pdf, k));
++    xb_puts(&b, " depth ");
++    xb_pt(&b, obj_xform_depth(pdf, k));
++    xdv_special(pdf, &b);
++    b.l = 0;
++    if (obj_xform_resources(pdf, k) != null || pdf_xform_resources != null) {
++        xb_puts(&b, "pdf:put @resources <<");
++        if (pdf_xform_resources != null)
++            xb_toks(&b, pdf_xform_resources, 1);
++        if (obj_xform_resources(pdf, k) != null) {
++            xb_toks(&b, obj_xform_resources(pdf, k), 1);
++            delete_token_ref(obj_xform_resources(pdf, k));
++            set_obj_xform_resources(pdf, k, null);
++        }
++        xb_puts(&b, ">>");
++        xdv_special(pdf, &b);
++        b.l = 0;
++    }
++    localpos = *saved;
++    localpos.dir = box_dir(p);
++    pdf->posstruct = &localpos;
++    global_shipping_mode = SHIPPING_FORM;
++    if (type(p) == vlist_node)
++        vlist_out(pdf, p, 0);
++    else
++        hlist_out(pdf, p, 0);
++    global_shipping_mode = saved_mode;
++    pdf->posstruct = saved;
++    /*tex The attributes: given to \.{pdf:exobj} (dvipdfmx closes the form there). */
++    xb_puts(&b, "pdf:exobj");
++    if (obj_xform_attr(pdf, k) != null) {
++        xb_puts(&b, " <<");
++        xb_toks(&b, obj_xform_attr(pdf, k), 1);
++        xb_puts(&b, ">>");
++        delete_token_ref(obj_xform_attr(pdf, k));
++        set_obj_xform_attr(pdf, k, null);
++    }
++    xdv_special(pdf, &b);
++    xb_free(&b);
++    flush_node_list(p);
++    set_obj_xform_box(pdf, k, null);
++}
++
++/*tex Writes object |k| if it has its data; false if it has to wait. */
++
++static int xdv_write_object(PDF pdf, int k)
++{
++    if (xdv_is_written(k))
++        return 1;
++    switch (obj_type(pdf, k)) {
++        case obj_type_obj:
++            if (obj_data_ptr(pdf, k) == 0 || obj_obj_data(pdf, k) == LUA_NOREF)
++                return 0;
++            xdv_write_obj(pdf, k);
++            break;
++        case obj_type_xform:
++            if (obj_data_ptr(pdf, k) != 0 && obj_xform_box(pdf, k) != null)
++                xdv_write_form(pdf, k);
++            break;
++        default:
++            break;
++    }
++    xdv_set_written(k);
++    return 1;
++}
++
++static void xdv_write_pending(PDF pdf)
++{
++    int i, n = 0;
++    xdv_write_colorstacks(pdf);
++    /*tex The objects waiting for their data, in order: */
++    for (i = 0; i < xdv_waiting_count; i++) {
++        if (!xdv_write_object(pdf, xdv_waiting[i]))
++            xdv_waiting[n++] = xdv_waiting[i];
++    }
++    xdv_waiting_count = n;
++    /*tex The new ones: */
++    for (; xdv_scanned < pdf->obj_ptr; xdv_scanned++) {
++        if (!xdv_write_object(pdf, xdv_scanned + 1))
++            xdv_wait(xdv_scanned + 1);
++    }
++}
++
++/*tex Rules, box and image resources. */
++
++static void xdv_place_form(PDF pdf, halfword q)
++{
++    xdv_buf b = { NULL, 0, 0 };
++    int k = rule_index(q);
++    scaledpos pos = pdf->posstruct->pos;
++    if (!xdv_is_written(k) && obj_xform_box(pdf, k) != null) {
++        /*tex Made on this page: defined here. */
++        xdv_write_form(pdf, k);
++        xdv_set_written(k);
++    }
++    if (width(q) == obj_xform_width(pdf, k) && height(q) == obj_xform_height(pdf, k)
++        && depth(q) == obj_xform_depth(pdf, k)) {
++        /*tex The rule is at the bottom left, the form at its baseline. */
++        pos.v += depth(q);
++        xb_printf(&b, "pdf:uxobj @luatex%d", k);
++        xdv_special_at(pdf, pos, &b);
++    } else {
++        /*tex
++            Scaled around the bottom left corner (dvipdfmx drops a form given
++            its three dimensions); the positions inside are scaled too.
++        */
++        scaled nwd = obj_xform_width(pdf, k);
++        scaled ntot = obj_xform_height(pdf, k) + obj_xform_depth(pdf, k);
++        xb_printf(&b, "pdf:btrans matrix %.6f 0 0 %.6f 0 0",
++            nwd != 0 ? (double) width(q) / nwd : 1.0,
++            ntot != 0 ? (double) (height(q) + depth(q)) / ntot : 1.0);
++        xdv_special_at(pdf, pos, &b);
++        b.l = 0;
++        pos.v += obj_xform_depth(pdf, k);
++        xb_printf(&b, "pdf:uxobj @luatex%d", k);
++        xdv_special_at(pdf, pos, &b);
++        pos.v -= obj_xform_depth(pdf, k);
++        b.l = 0;
++        xb_puts(&b, "pdf:etrans");
++        xdv_special_at(pdf, pos, &b);
++    }
++    xb_free(&b);
++}
++
++static void xdv_place_image(PDF pdf, halfword q)
++{
++    static const char *boxes[] = { NULL, "mediabox", "cropbox", "bleedbox", "trimbox", "artbox" };
++    xdv_buf b = { NULL, 0, 0 };
++    image_dict *idict = idict_array[rule_index(q)];
++    int box = img_pagebox(idict);
++    if (img_filename(idict) == NULL)
++        return;
++    if ((rule_transform(q) & 7) != 0)
++        normal_warning("xdv backend", "image transforms are ignored");
++    /*tex
++        xdvipdfmx turns the page by its |/Rotate| itself, after scaling it to
++        the size given: the size before the turn.
++    */
++    xb_puts(&b, "pdf:image width ");
++    xb_pt(&b, img_rotation(idict) & 1 ? height(q) + depth(q) : width(q));
++    xb_puts(&b, " height ");
++    xb_pt(&b, img_rotation(idict) & 1 ? width(q) : height(q) + depth(q));
++    if (img_type(idict) == IMG_TYPE_PDF) {
++        xb_printf(&b, " page %d", (int) img_pagenum(idict));
++        if (box > PDF_BOX_SPEC_NONE && box < PDF_BOX_SPEC_SENTINEL)
++            xb_printf(&b, " pagebox %s", boxes[box]);
++        /*tex
++            As dvipdfmx.def: the box, whose origin xdvipdfmx would not move
++            otherwise, without the clip that a box brings, which ignores the
++            turn.
++        */
++        xb_printf(&b, " clip 0 bbox %.4f %.4f %.4f %.4f",
++            sp2bp(img_xorig(idict)), sp2bp(img_yorig(idict)),
++            sp2bp((img_xorig(idict) + img_xsize(idict))), sp2bp((img_yorig(idict) + img_ysize(idict))));
++    }
++    xb_puts(&b, " ");
++    xb_pdfstring(&b, img_filename(idict), strlen(img_filename(idict)));
++    xdv_special(pdf, &b);
++    xb_free(&b);
++}
++
++static void xdv_place_rule(PDF pdf, halfword q, scaledpos size, int callback_id)
++{
++    halfword s = subtype(q);
++    if (s >= math_over_rule && s <= math_radical_rule)
++        s = callback_id == 0 ? normal_rule : user_rule;
++    if (s == box_rule) {
++        xdv_place_form(pdf, q);
++    } else if (s == image_rule) {
++        xdv_place_image(pdf, q);
++    } else if (s == empty_rule) {
++        /*tex Nothing, only space. */
++    } else if (s == user_rule) {
++        if (callback_id != 0) {
++            xdv_special_str(pdf, "pdf:bcontent");
++            run_callback(callback_id, "Ndd->", q, size.h, size.v);
++            xdv_special_str(pdf, "pdf:econtent");
++        }
++    } else if (s == outline_rule) {
++        xdv_buf b = { NULL, 0, 0 };
++        double k = 72.0 / 72.27 / 65536.0;
++        xb_printf(&b, "pdf:literal q [] 0 d 0 J %.4f w 0 0 %.4f %.4f re S Q",
++            rule_transform(q) > 0 ? rule_transform(q) * k : 0.4, size.h * k, size.v * k);
++        xdv_special(pdf, &b);
++        xb_free(&b);
++    } else {
++        /*tex A rule of the DVI mode; its subtype is set back. */
++        quarterword t = subtype(q);
++        subtype(q) = normal_rule;
++        dvi_place_rule(pdf, q, size, callback_id);
++        subtype(q) = t;
++    }
++}
++
++/*tex Annotations, links, destinations. */
++
++static void xb_rect(xdv_buf *b, halfword p, halfword parent_box, scaledpos cur)
++{
++    scaled wd = width(p), ht = height(p), dp = depth(p);
++    if (is_running(wd))
++        wd = width(parent_box) - cur.h;
++    if (is_running(ht))
++        ht = height(parent_box) + cur.v;
++    if (is_running(dp))
++        dp = depth(parent_box) - cur.v;
++    xb_puts(b, " width ");
++    xb_pt(b, wd);
++    xb_puts(b, " height ");
++    xb_pt(b, ht);
++    xb_puts(b, " depth ");
++    xb_pt(b, dp);
++}
++
++static void xdv_do_annot(PDF pdf, halfword p, halfword parent_box, scaledpos cur)
++{
++    xdv_buf b = { NULL, 0, 0 };
++    if (doing_leaders || global_shipping_mode == SHIPPING_FORM)
++        return;
++    xb_printf(&b, "pdf:ann @luatex%d", (int) pdf_annot_objnum(p));
++    xb_rect(&b, p, parent_box, cur);
++    xb_puts(&b, " <</Type/Annot ");
++    xb_toks(&b, pdf_annot_data(p), 1);
++    xb_puts(&b, ">>");
++    xdv_special(pdf, &b);
++    xb_free(&b);
++}
++
++static void xb_dest_name(xdv_buf *b, int named, halfword id)
++{
++    if (named) {
++        size_t l;
++        char *s = xdv_tokens(id, 0, &l);
++        xb_pdfstring(b, s, l);
++        xfree(s);
++    } else {
++        xb_printf(b, "(luatex.num.%d)", (int) id);
++    }
++}
++
++static void xb_action(xdv_buf *b, halfword a)
++{
++    if (pdf_action_type(a) == pdf_action_user) {
++        xb_toks(b, pdf_action_tokens(a), 1);
++        return;
++    }
++    xb_puts(b, "<<");
++    if (pdf_action_file(a) != null) {
++        size_t l;
++        char *s = xdv_tokens(pdf_action_file(a), 0, &l);
++        xb_puts(b, "/F ");
++        xb_pdfstring(b, s, l);
++        xfree(s);
++        if (pdf_action_new_window(a) > pdf_window_notset)
++            xb_puts(b, pdf_action_new_window(a) == pdf_window_new ? "/NewWindow true" : "/NewWindow false");
++    }
++    switch (pdf_action_type(a)) {
++        case pdf_action_page:
++            if (pdf_action_file(a) == null)
++                xb_printf(b, "/S/GoTo/D[@page%d ", (int) pdf_action_id(a));
++            else
++                xb_printf(b, "/S/GoToR/D[%d ", (int) pdf_action_id(a) - 1);
++            xb_toks(b, pdf_action_tokens(a), 0);
++            xb_puts(b, "]");
++            break;
++        case pdf_action_goto:
++            xb_puts(b, pdf_action_file(a) == null ? "/S/GoTo/D" : "/S/GoToR/D");
++            xb_dest_name(b, pdf_action_named_id(a) & 1, pdf_action_id(a));
++            break;
++        case pdf_action_thread:
++            xb_puts(b, "/S/Thread/D");
++            xb_dest_name(b, pdf_action_named_id(a) & 1, pdf_action_id(a));
++            break;
++    }
++    xb_puts(b, ">>");
++}
++
++static int xdv_link_depth = 0;
++
++static void xdv_do_link(PDF pdf, halfword p, halfword parent_box, scaledpos cur)
++{
++    xdv_buf b = { NULL, 0, 0 };
++    halfword a = pdf_link_action(p);
++    (void) parent_box;
++    (void) cur;
++    if (doing_leaders || global_shipping_mode == SHIPPING_FORM)
++        return;
++    /*tex Nested links: dvipdfmx has none, the outer one is kept. */
++    if (xdv_link_depth++ > 0)
++        return;
++    xb_puts(&b, "pdf:bann <</Type/Annot");
++    if (pdf_action_type(a) != pdf_action_user)
++        xb_puts(&b, "/Subtype/Link");
++    if (pdf_link_attr(p) != null) {
++        xb_puts(&b, " ");
++        xb_toks(&b, pdf_link_attr(p), 1);
++    }
++    xb_puts(&b, pdf_action_type(a) != pdf_action_user ? "/A" : " ");
++    xb_action(&b, a);
++    xb_puts(&b, ">>");
++    xdv_special(pdf, &b);
++    xb_free(&b);
++}
++
++static void xdv_end_link(PDF pdf, halfword p)
++{
++    (void) p;
++    if (doing_leaders || global_shipping_mode == SHIPPING_FORM || xdv_link_depth == 0)
++        return;
++    if (--xdv_link_depth == 0)
++        xdv_special_str(pdf, "pdf:eann");
++}
++
++static void xdv_do_dest(PDF pdf, halfword p, halfword parent_box, scaledpos cur)
++{
++    xdv_buf b = { NULL, 0, 0 };
++    (void) parent_box;
++    (void) cur;
++    if (doing_leaders || global_shipping_mode == SHIPPING_FORM || pdf_dest_objnum(p) != null)
++        return;
++    xb_puts(&b, "pdf:dest ");
++    xb_dest_name(&b, pdf_dest_named_id(p), pdf_dest_id(p));
++    switch (pdf_dest_type(p)) {
++        case pdf_dest_xyz:
++            if (pdf_dest_xyz_zoom(p) == null)
++                xb_puts(&b, " [@thispage/XYZ @xpos @ypos null]");
++            else
++                xb_printf(&b, " [@thispage/XYZ @xpos @ypos %.3f]", pdf_dest_xyz_zoom(p) / 1000.0);
++            break;
++        case pdf_dest_fit:
++            xb_puts(&b, " [@thispage/Fit]");
++            break;
++        case pdf_dest_fitb:
++            xb_puts(&b, " [@thispage/FitB]");
++            break;
++        case pdf_dest_fith:
++            xb_puts(&b, " [@thispage/FitH @ypos]");
++            break;
++        case pdf_dest_fitbh:
++            xb_puts(&b, " [@thispage/FitBH @ypos]");
++            break;
++        case pdf_dest_fitv:
++            xb_puts(&b, " [@thispage/FitV @xpos]");
++            break;
++        case pdf_dest_fitbv:
++            xb_puts(&b, " [@thispage/FitBV @xpos]");
++            break;
++        default:
++            xb_puts(&b, " [@thispage/XYZ @xpos @ypos null]");
++            break;
++    }
++    xdv_special(pdf, &b);
++    xb_free(&b);
++}
++
++static void xdv_ignore(PDF pdf, halfword p)
++{
++    (void) pdf;
++    (void) p;
++}
++
++static void xdv_ignore_do(PDF pdf, halfword p, halfword parent_box, scaledpos cur)
++{
++    (void) pdf;
++    (void) p;
++    (void) parent_box;
++    (void) cur;
++}
++
++/*tex
++
++    Pages. The objects filled after the last page (pgf fills its resources
++    after its last \.{\\clearpage}) are written at the end, in the last page:
++    the end of a page (\.{eop}) is written when the next one begins, or at the
++    end.
++
++*/
++
++static int xdv_eop_pending = 0;
++
++static void xdv_begin_page(PDF pdf)
++{
++    xdv_buf b = { NULL, 0, 0 };
++    if (xdv_eop_pending) {
++        xdv_eop_pending = 0;
++        dvi_end_page(pdf);
++    }
++    dvi_begin_page(pdf);
++    xdv_link_depth = 0;
++    if (global_shipping_mode == SHIPPING_PAGE) {
++        xb_puts(&b, "pdf:pagesize width ");
++        xb_pt(&b, pdf->page_size.h);
++        xb_puts(&b, " height ");
++        xb_pt(&b, pdf->page_size.v);
++        xdv_special(pdf, &b);
++        xb_free(&b);
++        xdv_write_pending(pdf);
++    }
++}
++
++static void xdv_end_page(PDF pdf)
++{
++    xdv_buf b = { NULL, 0, 0 };
++    if (xdv_link_depth > 0) {
++        xdv_special_str(pdf, "pdf:eann");
++        xdv_link_depth = 0;
++    }
++    xb_puts(&b, "pdf:put @resources <<");
++    if (pdf_page_resources != null)
++        xb_toks(&b, pdf_page_resources, 1);
++    xb_table_string(&b, "pageresources");
++    xb_puts(&b, ">>");
++    if (b.l > strlen("pdf:put @resources <<>>"))
++        xdv_special(pdf, &b);
++    xb_free(&b);
++    xdv_eop_pending = 1;
++}
++
++static void xdv_finish_file(PDF pdf, int fatal_error)
++{
++    if (xdv_eop_pending) {
++        xdv_eop_pending = 0;
++        if (!fatal_error)
++            xdv_write_pending(pdf);
++        dvi_end_page(pdf);
++    }
++    dvi_finish_file(pdf, fatal_error);
++}
++
++void init_xdv_backend_functions(backend_struct *p)
++{
++    p->name = strdup("XDV");
++    p->node_rule_fu	[BACKEND_INDEX(rule_node)]				= &xdv_place_rule;
++    p->node_glyph_fu	[BACKEND_INDEX(glyph_node)]				= &dvi_place_glyph;
++
++    p->whatsit_fu	[BACKEND_INDEX(special_node)]				= &dvi_special;
++    p->whatsit_fu	[BACKEND_INDEX(late_special_node)]			= &dvi_special;
++    p->whatsit_fu	[BACKEND_INDEX(late_lua_node)]				= &late_lua;
++    p->whatsit_fu	[BACKEND_INDEX(pdf_literal_node)]			= &xdv_out_literal;
++    p->whatsit_fu	[BACKEND_INDEX(pdf_late_literal_node)]			= &xdv_out_literal;
++    p->whatsit_fu	[BACKEND_INDEX(pdf_refobj_node)]			= &xdv_ignore;
++    p->whatsit_do_fu	[BACKEND_INDEX(pdf_annot_node)]				= &xdv_do_annot;
++    p->whatsit_do_fu	[BACKEND_INDEX(pdf_start_link_node)]			= &xdv_do_link;
++    p->whatsit_fu	[BACKEND_INDEX(pdf_end_link_node)]			= &xdv_end_link;
++    p->whatsit_do_fu	[BACKEND_INDEX(pdf_dest_node)]				= &xdv_do_dest;
++    p->whatsit_do_fu	[BACKEND_INDEX(pdf_thread_node)]			= &xdv_ignore_do;
++    p->whatsit_fu	[BACKEND_INDEX(pdf_end_thread_node)]			= &xdv_ignore;
++    p->whatsit_fu	[BACKEND_INDEX(pdf_colorstack_node)]			= &xdv_out_colorstack;
++    p->whatsit_fu	[BACKEND_INDEX(pdf_setmatrix_node)]			= &xdv_out_setmatrix;
++    p->whatsit_fu	[BACKEND_INDEX(pdf_save_node)]				= &xdv_out_save;
++    p->whatsit_fu	[BACKEND_INDEX(pdf_restore_node)]			= &xdv_out_restore;
++    p->whatsit_fu	[BACKEND_INDEX(pdf_link_state_node)]			= &xdv_ignore;
++
++    p->control_list_fu	[BACKEND_INDEX(backend_control_push_list)]		= &dvi_push_list;
++    p->control_list_fu	[BACKEND_INDEX(backend_control_pop_list)]		= &dvi_pop_list;
++    p->control_fu	[BACKEND_INDEX(backend_control_begin_page)]		= &xdv_begin_page;
++    p->control_fu	[BACKEND_INDEX(backend_control_end_page)]		= &xdv_end_page;
++    p->control_fu	[BACKEND_INDEX(backend_control_open_file)]		= &dvi_open_file;
++    p->control_fu	[BACKEND_INDEX(backend_control_write_header)]		= &dvi_write_header;
++    p->control_err_fu	[BACKEND_INDEX(backend_control_finish_file)]		= &xdv_finish_file;
++    p->control_ref_fu	[BACKEND_INDEX(backend_control_set_reference_point)]	= &dvi_set_reference_point;
++}
++
++/*tex
++
++    The fonts of luaotfload (two bytes, a file): named as its |dvi| module does,
++    their glyphs by index.
++
++*/
++
++int xdv_native_font(internal_font_number f)
++{
++    return xdv_output && font_encodingbytes(f) == 2 && font_filename(f) != NULL;
++}
++
++int xdv_glyph_code(internal_font_number f, int c)
++{
++    int i = char_index(f, c);
++    return i > 0 ? i : c;
++}
++
++char *xdv_font_name(internal_font_number f)
++{
++    xdv_buf b = { NULL, 0, 0 };
++    xb_puts(&b, "[");
++    xb_puts(&b, font_filename(f));
++    xb_puts(&b, "]:");
++    if (font_subfont(f) > 1)
++        xb_printf(&b, "index=%d;", font_subfont(f) - 1);
++    if (font_extend(f) != 1000 && font_extend(f) != 0)
++        xb_printf(&b, "extend=%d;", (int) floor(font_extend(f) * 65.536 + 0.5));
++    if (font_slant(f) != 0)
++        xb_printf(&b, "slant=%d;", (int) floor(font_slant(f) * 65.536 + 0.5));
++    if (font_mode(f) == 2 && font_width(f) != 0)
++        xb_printf(&b, "embolden=%d;", (int) floor(font_width(f) * 65.78176 + 0.5));
++    /*tex Without the last \.{:} or \.{;}: */
++    b.s[--b.l] = 0;
++    return b.s;
++}
+diff -ruN -x '*.orig' luatexdir/image/writeimg.c ../pb/luatexdir/image/writeimg.c
+--- a/luatexdir/image/writeimg.c	2026-11-08 07:36:24.790532689 +0900
++++ b/luatexdir/image/writeimg.c	2026-11-08 07:36:29.721479707 +0900
+@@ -663,6 +663,9 @@
+ 
+ void pdf_write_image(PDF pdf, int n)
+ {
++    /*tex The PDF mode written as DVI: images are placed by their file names. */
++    if (xdv_output)
++        return;
+     if (pdf->draftmode == 0)
+         write_img(pdf, idict_array[obj_data_ptr(pdf, n)]);
+ }
+diff -ruN -x '*.orig' luatexdir/lua/limglib.c ../pb/luatexdir/lua/limglib.c
+--- a/luatexdir/lua/limglib.c	2026-11-08 07:36:24.791058481 +0900
++++ b/luatexdir/lua/limglib.c	2026-11-08 07:36:29.721641671 +0900
+@@ -230,7 +230,9 @@
+             tail_append(n);
+             break;
+         case WR_IMMEDIATEWRITE:
+-            write_img(static_pdf, ad);
++            /* The PDF mode written as DVI: images are placed by their file names */
++            if (!xdv_output)
++                write_img(static_pdf, ad);
+             break;
+         case WR_NODE:
+             lua_pop(L, 1); /* - */
+diff -ruN -x '*.orig' luatexdir/lua/lpdflib.c ../pb/luatexdir/lua/lpdflib.c
+--- a/luatexdir/lua/lpdflib.c	2026-11-08 07:36:24.791375534 +0900
++++ b/luatexdir/lua/lpdflib.c	2026-11-08 07:36:29.721832291 +0900
+@@ -56,6 +56,12 @@
+         luaL_error(L, "invalid number of arguments");
+     }
+     check_o_mode(static_pdf, "pdf.print()", 1 << OMODE_PDF, true);
++    if (xdv_output) {
++        /* The PDF mode written as DVI: a literal special */
++        st.s = lua_tolstring(L, n, &st.l);
++        xdv_print(static_pdf, literal_mode, st.s, st.l);
++        return 0;
++    }
+     switch (literal_mode) {
+         case (set_origin):
+             pdf_goto_pagemode(static_pdf);
+@@ -99,6 +105,8 @@
+     return buf;
+ }
+ 
++static int orig_obj(lua_State * L);
++
+ static int l_immediateobj(lua_State * L)
+ {
+     int n, first_arg = 1;
+@@ -110,6 +118,11 @@
+     check_o_mode(static_pdf, "immediateobj()", 1 << OMODE_PDF, true);
+     if (global_shipping_mode != NOT_SHIPPING)
+         luaL_error(L, "pdf.immediateobj() can not be used with \\latelua");
++    if (xdv_output) {
++        /* The PDF mode written as DVI: the object is written with the next page */
++        lua_pushinteger(L, orig_obj(L));
++        return 1;
++    }
+     n = lua_gettop(L);
+     if ((n > 0) && (lua_type(L, 1) == LUA_TNUMBER)) {
+         first_arg++;
+@@ -212,6 +225,8 @@
+         if (!lua_isboolean(L, -1))      /* !b t */
+             luaL_error(L, "pdf.obj(): \"immediate\" must be boolean");
+         immediate = lua_toboolean(L, -1);       /* 0 or 1 */
++        if (xdv_output)
++            immediate = 0;      /* XDV: written with the next page */
+     }
+     lua_pop(L, 1);              /* t */
+     lua_key_rawgeti(nolength);
+diff -ruN -x '*.orig' luatexdir/lua/luainit.c ../pb/luatexdir/lua/luainit.c
+--- a/luatexdir/lua/luainit.c	2026-11-08 07:36:24.791546642 +0900
++++ b/luatexdir/lua/luainit.c	2026-11-08 07:36:29.722027981 +0900
+@@ -91,7 +91,8 @@
+     "   --socket                      enable the lua socket library",
+     "   --output-comment=STRING       use STRING for DVI file comment instead of date (no effect for PDF)",
+     "   --output-directory=DIR        use existing DIR as the directory to write files in",
+-    "   --output-format=FORMAT        use FORMAT for job output; FORMAT is 'dvi' or 'pdf'",
++    "   --output-format=FORMAT        use FORMAT for job output; FORMAT is 'dvi', 'pdf' or 'xdv'\n"
++    "                                 (xdv: PDF mode, written as DVI with the specials of dvipdfmx)",
+     "   --progname=STRING             set the program name to STRING",
+     "   --recorder                    enable filename recorder",
+     "   --safer                       disable easily exploitable lua commands",
+@@ -445,6 +446,9 @@
+                 output_mode_value = 0;
+             } else if (strcmp(optarg, "pdf") == 0) {
+                 output_mode_value = 1;
++            } else if (strcmp(optarg, "xdv") == 0) {
++                output_mode_value = 1;
++                xdv_output = 1;
+             } else {
+                 WARNING1("Ignoring unknown value `%s' for --output-format",optarg);
+                 output_mode_option = 0;
+diff -ruN -x '*.orig' luatexdir/pdf/pdfcolorstack.c ../pb/luatexdir/pdf/pdfcolorstack.c
+--- a/luatexdir/pdf/pdfcolorstack.c	2026-11-08 07:36:24.803882195 +0900
++++ b/luatexdir/pdf/pdfcolorstack.c	2026-11-08 07:36:29.722183015 +0900
+@@ -254,6 +254,16 @@
+     return colstack->literal_mode;
+ }
+ 
++/*tex The initial literal of a stack, its mode and whether it is a page stack (for the XDV mode). */
++
++const char *colorstack_init_literal(int colstack_no, int *literal_mode, boolean *page_start)
++{
++    init_colorstacks();
++    *literal_mode = colstacks[colstack_no].literal_mode;
++    *page_start = colstacks[colstack_no].page_start;
++    return colstacks[colstack_no].form_init != NULL ? colstacks[colstack_no].form_init : "";
++}
++
+ void colorstackpagestart(void)
+ {
+     int i, j;
+diff -ruN -x '*.orig' luatexdir/pdf/pdfcolorstack.h ../pb/luatexdir/pdf/pdfcolorstack.h
+--- a/luatexdir/pdf/pdfcolorstack.h	2026-11-08 07:36:24.803901757 +0900
++++ b/luatexdir/pdf/pdfcolorstack.h	2026-11-08 07:36:29.722283976 +0900
+@@ -34,6 +34,7 @@
+ int colorstackcurrent(int colstack_no);
+ int colorstackskippagestart(int colstack_no);
+ void colorstackpagestart(void);
++const char *colorstack_init_literal(int colstack_no, int *literal_mode, boolean *page_start);
+ 
+ extern void pdf_out_colorstack(PDF pdf, halfword p);
+ extern void pdf_out_colorstack_startpage(PDF pdf);
+diff -ruN -x '*.orig' luatexdir/pdf/pdffont.c ../pb/luatexdir/pdf/pdffont.c
+--- a/luatexdir/pdf/pdffont.c	2026-11-08 07:36:24.813790702 +0900
++++ b/luatexdir/pdf/pdffont.c	2026-11-08 07:36:44.386936819 +0900
+@@ -70,7 +70,7 @@
+     } else {
+         /*tex The input clock: the tag of the glyph (see |dvi_glyph_tag|). */
+         input_clock_trace_glyph(p);
+-        if (pdf->o_mode == OMODE_DVI)
++        if (pdf->o_mode == OMODE_DVI || xdv_output)
+             dvi_glyph_tag((unsigned int) synctex_tag_glyph(p), (unsigned int) synctex_line_glyph(p));
+       backend_out_node_glyph[BACKEND_INDEX(glyph_node)] (pdf, f, c, ex_glyph);
+     }
+diff -ruN -x '*.orig' luatexdir/pdf/pdfobj.c ../pb/luatexdir/pdf/pdfobj.c
+--- a/luatexdir/pdf/pdfobj.c	2026-11-08 07:36:24.804257988 +0900
++++ b/luatexdir/pdf/pdfobj.c	2026-11-08 07:36:29.722373504 +0900
+@@ -39,6 +39,9 @@
+     int l = 0;
+     int ll = 0;
+     data.s = NULL;
++    /*tex The PDF mode written as DVI: the object is written with the next page. */
++    if (xdv_output)
++        return;
+     /*tex We can have an immediate object before we are initialized. */
+     ensure_output_state(pdf, ST_HEADER_WRITTEN);
+     saved_compress_level = pdf->compress_level;   
+diff -ruN -x '*.orig' luatexdir/tex/backend.c ../pb/luatexdir/tex/backend.c
+--- a/luatexdir/tex/backend.c	2026-11-08 07:36:24.805047480 +0900
++++ b/luatexdir/tex/backend.c	2026-11-08 07:36:29.722470431 +0900
+@@ -105,8 +105,8 @@
+     /*int i, j;*/
+     int i;
+     if (backend == NULL) {
+-        backend = xmalloc((MAX_OMODE + 1) * sizeof(backend_struct));
+-        for (i = 0; i <= MAX_OMODE; i++) {
++        backend = xmalloc((XDV_BACKEND + 1) * sizeof(backend_struct));
++        for (i = 0; i <= XDV_BACKEND; i++) {
+ 
+ 	  backend[i].node_rule_fu	= xmalloc((BACKEND__MAX_NODE_RULE__INDEX + 1)	* sizeof(backend_function_node_rule));
+ 	  backend[i].node_glyph_fu	= xmalloc((BACKEND__MAX_NODE_GLYPH__INDEX + 1)	* sizeof(backend_function_node_glyph));
+@@ -130,7 +130,11 @@
+         init_none_backend_functions();
+         init_dvi_backend_functions();
+         init_pdf_backend_functions();
++        init_xdv_backend_functions(&backend[XDV_BACKEND]);
+     }
++    /*tex The PDF mode written as DVI: */
++    if (o_mode == OMODE_PDF && xdv_output)
++        o_mode = XDV_BACKEND;
+     backend_out_node_rule	= backend[o_mode].node_rule_fu;
+     backend_out_node_glyph	= backend[o_mode].node_glyph_fu;
+     backend_out_whatsit		= backend[o_mode].whatsit_fu;
+diff -ruN -x '*.orig' luatexdir/tex/backend.h ../pb/luatexdir/tex/backend.h
+--- a/luatexdir/tex/backend.h	2026-11-08 07:36:24.805065388 +0900
++++ b/luatexdir/tex/backend.h	2026-11-08 07:36:29.722562570 +0900
+@@ -178,4 +178,9 @@
+ 
+ extern void init_backend_functionpointers(output_mode o_mode);
+ 
++/* the backend of the PDF mode written as DVI (xdvgen.c), index |XDV_BACKEND| */
++
++#  define XDV_BACKEND (MAX_OMODE + 1)
++extern void init_xdv_backend_functions(backend_struct *p);
++
+ #endif
+diff -ruN -x '*.orig' luatexdir/tex/extensions.c ../pb/luatexdir/tex/extensions.c
+--- a/luatexdir/tex/extensions.c	2026-11-08 07:36:24.805482381 +0900
++++ b/luatexdir/tex/extensions.c	2026-11-08 07:36:29.722692465 +0900
+@@ -327,7 +327,8 @@
+             break;
+         case save_box_resource_code:
+             scan_pdfxform(static_pdf);
+-            if (immediate) {
++            /*tex The PDF mode written as DVI: the form is written with the next page. */
++            if (immediate && !xdv_output) {
+                 pdf_cur_form = last_saved_box_index;
+                 ship_out(static_pdf, obj_xform_box(static_pdf, last_saved_box_index), SHIPPING_FORM);
+             }

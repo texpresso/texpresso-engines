@@ -22,6 +22,8 @@
 #   growing table: 402 pages;
 # - clock: errors, \show, \scantokens, tex.print and \read (for the input
 #   clock).
+# With OUTPUT=xdv, the documents in the PDF mode written as DVI
+# (--output-format=xdv, luatex-xdv.patch; a WORK_DIR of its own).
 # Prints a line for each walk; exits 1 if one differs.
 set -e
 if [ $# -lt 3 ]; then sed -n '2,25s/^# \{0,1\}//p' "$0"; exit 2; fi
@@ -31,6 +33,7 @@ E=$K/luatex
 export TEXMFCNF=/usr/share/texmf-dist/web2c TEXMFROOT=/usr/share TEXMFDIST=/usr/share/texmf-dist
 export TEXMFLOCAL=/usr/local/share/texmf:/usr/share/texmf TEXMFSYSVAR=/var/lib/texmf TEXMFSYSCONFIG=/etc/texmf
 export SOURCE_DATE_EPOCH=1700000000 FORCE_SOURCE_DATE=1
+OUT=${OUTPUT:-dvi}
 F=$W/fmt/lualatex.fmt
 # the references are runs of this build: those of another one would differ
 rm -rf "$W"/ref-*
@@ -48,14 +51,14 @@ failed=0
 # database), whose creation would otherwise show in the log of the first
 # reference run only
 d=$W/warmup; rm -rf "$d"; mkdir -p "$d"; cp "$T/docs/hello.tex" "$d/"
-(cd "$d" && RETCON_START=100000 RETCON_WALKS=0 RETCON_HASH=0 "$E" --fmt="$F" --output-format=dvi \
+(cd "$d" && RETCON_START=100000 RETCON_WALKS=0 RETCON_HASH=0 "$E" --fmt="$F" --output-format="$OUT" \
    -progname=lualatex -interaction=nonstopmode hello.tex > stdout.txt 2>&1) || true
 
 # run DIR DOC VAR=VALUE...: DOC typeset in WORK_DIR/DIR
 run() {
   d=$W/$1 doc=$2; shift 2
   rm -rf "$d"; mkdir -p "$d"; cp "$T/docs/$doc.tex" "$d/"
-  (cd "$d" && env "$@" "$E" --fmt="$F" --output-format=dvi -progname=lualatex \
+  (cd "$d" && env "$@" "$E" --fmt="$F" --output-format="$OUT" -progname=lualatex \
      -interaction=nonstopmode "$doc.tex" > stdout.txt 2> stderr.txt) || true
 }
 
@@ -92,7 +95,7 @@ d=$W/times; rm -rf "$d"; mkdir -p "$d"; cp "$T/docs/big100.tex" "$d/"
 for cfg in "100000 0" "1 10"; do
   set -- $cfg
   (cd "$d" && env RETCON_TIMES=1 RETCON_START=$1 RETCON_EVERY=$2 RETCON_WALKS=0 RETCON_HASH=0 "$E" \
-     --fmt="$F" --output-format=dvi -progname=lualatex -interaction=nonstopmode big100.tex 2>&1 > /dev/null) |
+     --fmt="$F" --output-format="$OUT" -progname=lualatex -interaction=nonstopmode big100.tex 2>&1 > /dev/null) |
     awk -v c="big100 start=$1 every=$2" '/^time/ {t += $3} END {printf "%-28s first pass %6.0f ms\n", c, t}'
 done
 
