@@ -198,8 +198,8 @@ diff -ruN a/luatexdir/tex/expand.c b/luatexdir/tex/expand.c
      if (n > 0) {
 diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
 --- a/luatexdir/tex/inputstack.c	2026-11-05 17:30:41.074099370 +0900
-+++ b/luatexdir/tex/inputstack.c	2026-11-09 05:21:14.257926090 +0900
-@@ -37,6 +37,634 @@
++++ b/luatexdir/tex/inputstack.c	2026-11-09 05:31:43.026885566 +0900
+@@ -37,6 +37,722 @@
  
  in_state_record cur_input;
  
@@ -225,27 +225,58 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
 +
 +/*tex The line of |buffer[first..last)|, of |bytes| from |offset| in |file|, enters |cur_input|. */
 +
-+void input_clock_line(int file, long long offset, long long bytes)
++/*tex An entry of the log at |clock| (replacing the last one if at the same clock). */
++
++static void input_clock_push(unsigned int clock, int file, long long offset)
 +{
-+    long long n = (long long) (last - first) + 1;
 +    input_clock_entry *e = input_clock_log_len ? &input_clock_log[input_clock_log_len - 1] : NULL;
-+    /*tex A new entry, unless the line continues the bytes of the last one. */
-+    if (file < 0 || !e || e->file != file || e->offset + (long long) (input_clock - e->clock) != offset
-+        || e->parent != cur_input.clock_parent_field) {
++    if (!e || e->clock != clock) {
 +        if (input_clock_log_len == input_clock_log_cap) {
 +            input_clock_log_cap = input_clock_log_cap ? 2 * input_clock_log_cap : 1024;
 +            input_clock_log = xrealloc(input_clock_log, (unsigned) input_clock_log_cap * sizeof *input_clock_log);
 +        }
 +        e = &input_clock_log[input_clock_log_len++];
-+        e->clock = input_clock;
-+        e->file = file;
-+        e->offset = offset;
-+        e->parent = cur_input.clock_parent_field;
++        e->clock = clock;
++    }
++    e->file = file;
++    e->offset = offset;
++    e->parent = cur_input.clock_parent_field;
++}
++
++/*tex
++
++    The line of |buffer[first..last)|, of |bytes| from |offset| in |file|
++    (read from |f|, or NULL), enters |cur_input|. The runs of the line that
++    are copies of another file (|luatex_input_shadow|, from the outside: a
++    file written by \write and read back, as beamer's fragile frames) are
++    read there: the clock gives their characters the places they were
++    copied from.
++
++*/
++
++void input_clock_line(int file, long long offset, long long bytes, FILE *f)
++{
++    long long n = (long long) (last - first) + 1, size = bytes > n ? bytes : n, pos = 0;
++    input_clock_entry *e = input_clock_log_len ? &input_clock_log[input_clock_log_len - 1] : NULL;
++    const unsigned long long *run = f && bytes && file >= 0
++        ? luatex_input_shadow(f, (unsigned long long) offset, (unsigned long long) bytes) : NULL;
++    /*tex A new entry, unless the line continues the bytes of the last one. */
++    if (file < 0 || !e || e->file != file || e->offset + (long long) (input_clock - e->clock) != offset
++        || e->parent != cur_input.clock_parent_field)
++        input_clock_push(input_clock, file, offset);
++    for (; run && run[1]; run += 4) {
++        if ((long long) run[0] < pos || (long long) (run[0] + run[1]) > size
++            || run[2] >= (unsigned long long) input_clock_file_count)
++            break;
++        input_clock_push(input_clock + (unsigned int) run[0], (int) run[2], (long long) run[3]);
++        pos = (long long) (run[0] + run[1]);
++        if (pos < size)
++            input_clock_push(input_clock + (unsigned int) pos, file, offset + pos);
 +    }
 +    cur_input.line_base_field = input_clock;
 +    cur_input.reduced_field = -1;
 +    cur_input.reduced_by_field = 0;
-+    input_clock += (unsigned int) (bytes > n ? bytes : n);
++    input_clock += (unsigned int) size;
 +}
 +
 +/*tex
@@ -362,7 +393,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
 +    }
 +    memcpy(t->text + t->len, buffer + first, (size_t) (n - 1));
 +    t->text[t->len + n - 1] = '\n';
-+    input_clock_line(file, t->len, n);
++    input_clock_line(file, t->len, n, NULL);
 +    t->len += n;
 +}
 +
@@ -699,18 +730,37 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
 +
 +/*tex
 +
-+    The places of the characters show_token_list prints to the current
-+    string (\meaning, \detokenize...): spans (the offset in |cur_string|
-+    where a token begins, its tag), for |str_toks| to give each character
-+    the tag of its token (the characters of a control sequence all at its
-+    tag: one made by \csname has no text at its tag). The spans are of the
-+    string being made, counted by |make_string|: |str_toks| takes them for
-+    the string just made only.
++    The places of the characters printed from token lists: spans (the offset
++    where a token begins in a string, its tag; 0 for what is at no token),
++    the characters of a control sequence all at its tag (one made by
++    \csname has no text at its tag).
 +
 +*/
 +
-+static input_clock_span *input_clock_spans = NULL;
-+static int input_clock_span_count = 0, input_clock_span_cap = 0;
++typedef struct { input_clock_span *at; int count, cap; } input_clock_span_list;
++
++static void input_clock_span_push(input_clock_span_list *l, int at, unsigned int tag)
++{
++    if (l->count && l->at[l->count - 1].at == at)
++        l->count--;
++    if (l->count == l->cap) {
++        l->cap = l->cap ? 2 * l->cap : 64;
++        l->at = xrealloc(l->at, (unsigned) l->cap * sizeof *l->at);
++    }
++    l->at[l->count].at = at;
++    l->at[l->count++].tag = tag;
++}
++
++/*tex
++
++    What show_token_list prints to the current string (\meaning,
++    \detokenize...), for |str_toks| to give each character the tag of its
++    token: the spans of the string being made, counted by |make_string|,
++    taken for the string just made only.
++
++*/
++
++static input_clock_span_list input_clock_string_spans;
 +static unsigned int input_clock_spans_string = 0;
 +unsigned int input_clock_strings_made = 0;
 +
@@ -719,27 +769,65 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
 +    if (selector != new_string)
 +        return;
 +    if (input_clock_spans_string != input_clock_strings_made) {
-+        input_clock_span_count = 0;
++        input_clock_string_spans.count = 0;
 +        input_clock_spans_string = input_clock_strings_made;
 +    }
-+    if (input_clock_span_count && input_clock_spans[input_clock_span_count - 1].at == (int) cur_length)
-+        input_clock_span_count--;
-+    if (input_clock_span_count == input_clock_span_cap) {
-+        input_clock_span_cap = input_clock_span_cap ? 2 * input_clock_span_cap : 64;
-+        input_clock_spans = xrealloc(input_clock_spans, (unsigned) input_clock_span_cap * sizeof *input_clock_spans);
-+    }
-+    input_clock_spans[input_clock_span_count].at = (int) cur_length;
-+    input_clock_spans[input_clock_span_count++].tag = tag;
++    input_clock_span_push(&input_clock_string_spans, (int) cur_length, tag);
 +}
 +
 +/*tex The spans of the string just made, if any: their count, 0 otherwise. */
 +
 +int input_clock_made_spans(const input_clock_span **spans)
 +{
-+    if (input_clock_spans_string + 1 != input_clock_strings_made || !input_clock_span_count)
++    if (input_clock_spans_string + 1 != input_clock_strings_made || !input_clock_string_spans.count)
 +        return 0;
-+    *spans = input_clock_spans;
-+    return input_clock_span_count;
++    *spans = input_clock_string_spans.at;
++    return input_clock_string_spans.count;
++}
++
++/*tex
++
++    The text of a \write (|tokenlist_to_cstring|, then |lprint|): the spans
++    of the last string made by |tokenlist_to_cstring| (from offset 0, then
++    the string, |input_clock_cstring_made|), and as |lprint| prints it to a
++    file, the tag of each byte in |input_clock_print_tag|, read by the
++    outside as the byte reaches the file: the places of the text written,
++    the shadow of the file, which gives them back when it is read
++    (|input_clock_line|).
++
++*/
++
++static input_clock_span_list input_clock_cstring_spans;
++static const unsigned char *input_clock_cstring = NULL;
++unsigned int input_clock_print_tag = 0;
++
++void input_clock_cstring_span(int at, unsigned int tag)
++{
++    if (at == 0) {
++        input_clock_cstring_spans.count = 0;
++        input_clock_cstring = NULL;
++    }
++    input_clock_span_push(&input_clock_cstring_spans, at, tag);
++}
++
++void input_clock_cstring_made(const char *s)
++{
++    input_clock_cstring = (const unsigned char *) s;
++}
++
++/*tex The tag of the byte at offset |at| of |s|, printed in order. */
++
++unsigned int input_clock_lprint_tag(const unsigned char *s, int at)
++{
++    static int j = 0;
++    const input_clock_span_list *l = &input_clock_cstring_spans;
++    if (s != input_clock_cstring || !l->count)
++        return 0;
++    if (at == 0)
++        j = 0;
++    while (j + 1 < l->count && l->at[j + 1].at <= at)
++        j++;
++    return l->at[j].at <= at ? l->at[j].tag : 0;
 +}
 +
 +/*tex
@@ -834,7 +922,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
  /*tex The number of lines in the buffer, less one: */
  
  int in_open = 0;
-@@ -516,6 +1144,8 @@
+@@ -516,6 +1232,8 @@
      istate = token_list;
      istart = p;
      token_type = (unsigned char) t;
@@ -843,7 +931,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
      if (t >= macro) {
          /*tex The token list starts with a reference count. */
          add_token_ref(p);
-@@ -613,6 +1243,7 @@
+@@ -613,6 +1331,7 @@
      istart = p;
      token_type = backed_up;
      iloc = p;
@@ -851,7 +939,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
  }
  
  /*tex
-@@ -677,6 +1308,49 @@
+@@ -677,6 +1396,49 @@
      line_partial = false;
      /*tex Prepare terminal input \SYNCTEX\ information. */
      synctex_tag = 0;
@@ -903,7 +991,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
  /*tex
 diff -ruN a/luatexdir/tex/inputstack.h b/luatexdir/tex/inputstack.h
 --- a/luatexdir/tex/inputstack.h	2026-11-05 17:30:41.074127773 +0900
-+++ b/luatexdir/tex/inputstack.h	2026-11-09 05:21:14.257784023 +0900
++++ b/luatexdir/tex/inputstack.h	2026-11-09 05:31:43.026676298 +0900
 @@ -38,6 +38,22 @@
      signed short cattable_field:16; /* category table used by the current line (see textoken.c) */
      boolean partial_field:8;        /* is the current line partial? (see textoken.c) */
@@ -927,7 +1015,7 @@ diff -ruN a/luatexdir/tex/inputstack.h b/luatexdir/tex/inputstack.h
  } in_state_record;
  
  extern in_state_record *input_stack;
-@@ -56,6 +72,86 @@
+@@ -56,6 +72,94 @@
  #  define  line_catcode_table cur_input.cattable_field
  #  define  line_partial cur_input.partial_field
  
@@ -950,7 +1038,11 @@ diff -ruN a/luatexdir/tex/inputstack.h b/luatexdir/tex/inputstack.h
 +extern int input_clock_log_len, input_clock_log_cap;
 +extern char **input_clock_files;
 +extern int input_clock_file_count;
-+extern void input_clock_line(int file, long long offset, long long bytes);
++extern void input_clock_line(int file, long long offset, long long bytes, FILE *f);
++/*tex The copies of other files in |bytes| from |offset| of the file read by
++    |f|: quadruples (offset in them, length, file serial, offset there),
++    ended by a length 0, or NULL. Given by the outside. */
++extern const unsigned long long *luatex_input_shadow(FILE *f, unsigned long long offset, unsigned long long bytes);
 +extern int input_clock_open(const char *name);
 +typedef struct { char *text; long long len, cap; } input_clock_text;
 +extern input_clock_text *input_clock_texts;
@@ -993,6 +1085,10 @@ diff -ruN a/luatexdir/tex/inputstack.h b/luatexdir/tex/inputstack.h
 +extern unsigned int input_clock_strings_made;
 +extern void input_clock_print_span(unsigned int tag);
 +extern int input_clock_made_spans(const input_clock_span **spans);
++extern unsigned int input_clock_print_tag;
++extern void input_clock_cstring_span(int at, unsigned int tag);
++extern void input_clock_cstring_made(const char *s);
++extern unsigned int input_clock_lprint_tag(const unsigned char *s, int at);
 +
 +/*tex
 +    The place of the next byte read at the current level.
@@ -1096,7 +1192,7 @@ diff -ruN a/luatexdir/tex/mlist.c b/luatexdir/tex/mlist.c
                 /*tex 
 diff -ruN a/luatexdir/tex/printing.c b/luatexdir/tex/printing.c
 --- a/luatexdir/tex/printing.c	2026-11-05 17:30:41.074696671 +0900
-+++ b/luatexdir/tex/printing.c	2026-11-05 18:59:00.040012385 +0900
++++ b/luatexdir/tex/printing.c	2026-11-09 05:31:23.805637959 +0900
 @@ -134,6 +134,7 @@
  
  void print_ln(void)
@@ -1113,7 +1209,24 @@ diff -ruN a/luatexdir/tex/printing.c b/luatexdir/tex/printing.c
      switch (selector) {
          case no_print:
              break;
-@@ -436,6 +438,12 @@
+@@ -371,6 +373,8 @@
+     j = ss->s;
+     l = j + ss->l;
+     while (j < l) {
++        /*tex (the place of the byte, for the shadow of a \write) */
++        input_clock_print_tag = input_clock_lprint_tag(ss->s, (int) (j - ss->s));
+         /*tex I don't bother checking the last two bytes explicitly */
+         /* 0x110000 in utf=8: 0xF4 0x90 0x80 0x80 */
+         if ((j < l - 4) && (*j == 0xF4) && (*(j + 1) == 0x90)) {
+@@ -383,6 +387,7 @@
+             incr(j);
+         }
+     }
++    input_clock_print_tag = 0;
+ }
+ 
+ /*tex
+@@ -436,6 +441,12 @@
      int newlinechar = (lua_only == 1) ? 10 : new_line_char_par;
      int dolog = 0;
      int doterm = 0;
@@ -1139,7 +1252,7 @@ diff -ruN a/luatexdir/tex/stringpool.c b/luatexdir/tex/stringpool.c
  
 diff -ruN a/luatexdir/tex/texfileio.c b/luatexdir/tex/texfileio.c
 --- a/luatexdir/tex/texfileio.c	2026-11-05 17:30:41.074880018 +0900
-+++ b/luatexdir/tex/texfileio.c	2026-11-05 20:52:26.964533071 +0900
++++ b/luatexdir/tex/texfileio.c	2026-11-09 05:31:43.027671683 +0900
 @@ -515,7 +515,25 @@
              lua_result = false;
          }
@@ -1154,7 +1267,7 @@ diff -ruN a/luatexdir/tex/texfileio.c b/luatexdir/tex/texfileio.c
 +        if (file >= 0 && input_clock_texts[file].text != NULL)
 +            input_clock_text_line(file);
 +        else
-+            input_clock_line(file, offset, lua_result ? (long long) ftello(f) - offset : 0);
++            input_clock_line(file, offset, lua_result ? (long long) ftello(f) - offset : 0, f);
 +    }
 +    if (callback_id > 0) {
 +        /*tex A line of a \LUA\ reader: kept. */
@@ -1162,7 +1275,7 @@ diff -ruN a/luatexdir/tex/texfileio.c b/luatexdir/tex/texfileio.c
 +        if (file >= 0 && input_clock_texts[file].text != NULL)
 +            input_clock_text_line(file);
 +        else if (lua_result)
-+            input_clock_line(-1, 0, 0);
++            input_clock_line(-1, 0, 0, NULL);
      }
      if (lua_result == true) {
          /*tex Fix up the input buffer using callbacks */
@@ -1387,7 +1500,7 @@ diff -ruN a/luatexdir/tex/textcodes.c b/luatexdir/tex/textcodes.c
  
 diff -ruN a/luatexdir/tex/textoken.c b/luatexdir/tex/textoken.c
 --- a/luatexdir/tex/textoken.c	2026-11-05 17:30:41.075147426 +0900
-+++ b/luatexdir/tex/textoken.c	2026-11-09 05:21:23.036880761 +0900
++++ b/luatexdir/tex/textoken.c	2026-11-09 05:31:23.805400191 +0900
 @@ -165,15 +165,16 @@
          p = fix_mem_end;
      } else {
@@ -1520,3 +1633,28 @@ diff -ruN a/luatexdir/tex/textoken.c b/luatexdir/tex/textoken.c
              print_meaning();
              pop_selector;
              break;
+@@ -3679,6 +3708,7 @@
+             break;
+         }
+         infop = token_info(p);
++        input_clock_cstring_span(i, retcon_tag_of(infop));
+         if (infop >= cs_token_flag) {
+             if (!(inhibit_par && infop == par_token)) {
+                 q = infop - cs_token_flag;
+@@ -3757,6 +3787,7 @@
+                             goto EXIT;
+                         break;
+                     case end_match_cmd:
++                        input_clock_cstring_span(i, 0); /* (not in the source) */
+                         if (c == 0) {
+                             Print_char('-');
+                             Print_char('>');
+@@ -3771,6 +3802,8 @@
+         p = token_link(p);
+     }
+   EXIT:
++    input_clock_cstring_span(i, 0);
++    input_clock_cstring_made(ret);
+     ret[i] = '\0';
+     if (siz != NULL)
+         *siz = i;

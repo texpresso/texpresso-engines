@@ -181,3 +181,11 @@ void *kpse_io_ppdoc_load(const char *name)
   if (!data) fatal("malloc", name);
   return ppdoc_mem(data, len);
 }
+
+/* The copies of other files in a file read (luatex_input_shadow of the
+   input clock): none known here, the files written are read as they are */
+const unsigned long long *luatex_input_shadow(FILE *f, unsigned long long offset, unsigned long long bytes)
+{
+  (void)f; (void)offset; (void)bytes;
+  return NULL;
+}

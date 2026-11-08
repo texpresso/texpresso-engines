@@ -71,6 +71,21 @@ it yet.
   messages too). Names are code points; the hash's are UTF-8, active
   characters prefixed by U+FFFF.
 
+- **Text printed from token lists.** The characters of `\meaning`,
+  `\detokenize`... are at the tags of their tokens: `show_token_list`
+  printing to the current string records spans (offset, tag), and
+  `str_toks` gives each token it makes the tag of its span, for the string
+  just made (`make_string` counts them); the characters of a control
+  sequence are all at its tag. A `\write` does the same with
+  `tokenlist_to_cstring`, and `lprint` names the tag of each byte it
+  writes (`input_clock_print_tag`): the outside keeps the runs of bytes
+  that are copies of a file (the shadow of the file written), and gives
+  them back when the file is read (`luatex_input_shadow`, called by
+  `input_clock_line` with the `FILE` read): the clock logs them at the
+  places they were copied from, as for the text of beamer's fragile frames
+  read back from their `.vrb`. The walk's outside has no shadows
+  (`kpse-io.c`).
+
 The synctex fields of the glyphs no longer hold synctex's data: LuaTeX's
 own SyncTeX is wrong for glyphs with this patch.
 
