@@ -100,7 +100,7 @@ k=$work/compartment
 rm -rf "$k"; mkdir -p "$k/src" "$k/obj" "$k/main"
 
 # the driver, changed to use the interface of the compartment
-setters='in_initex_mode\|synctex_enabled\|synctex_texpresso_extension'
+setters='in_initex_mode\|synctex_enabled\|synctex_texpresso_extension\|shell_escape_enabled'
 sed '/^extern bool in_initex_mode;$/d' "$src/include/tectonic_bridge_core.h" \
   > "$k/main/tectonic_bridge_core.h"
 sed -e 's|^#include "../engine/xetex-xetexd.h"$|#include "compartment.h"|' \

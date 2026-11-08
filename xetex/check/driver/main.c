@@ -1071,6 +1071,9 @@ int main(int argc, char **argv)
     }
     synctex_enabled = 1;
     synctex_texpresso_extension = 1;
+    // \write18: only logged here (ttstub_shell_escape), but written so that
+    // the compartment has a setter for it (texpresso.app answers latexminted)
+    shell_escape_enabled = 1;
   }
 
   // Generate document
