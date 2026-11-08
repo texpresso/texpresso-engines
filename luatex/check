@@ -23,11 +23,12 @@
 # - clock: errors, \show, \scantokens, tex.print and \read (for the input
 #   clock).
 # With OUTPUT=xdv, the documents in the PDF mode written as DVI
-# (--output-format=xdv, luatex-xdv.patch; a WORK_DIR of its own), and
+# (--output-format=xdv, luatex-xdv.patch; a WORK_DIR of its own; the
+# format with xdv-pgf.tex), and
 # images: PNG, JPEG and PDF images, read by LuaTeX in that mode.
 # Prints a line for each walk; exits 1 if one differs.
 set -e
-if [ $# -lt 3 ]; then sed -n '2,27s/^# \{0,1\}//p' "$0"; exit 2; fi
+if [ $# -lt 3 ]; then sed -n '2,28s/^# \{0,1\}//p' "$0"; exit 2; fi
 T=$(cd "$(dirname "$0")" && pwd)
 L=$(cd "$1" && pwd); K=$(cd "$2" && pwd); mkdir -p "$3"; W=$(cd "$3" && pwd); stress=$4
 E=$K/luatex
@@ -42,8 +43,18 @@ if [ ! -f "$F" ]; then
   mkdir -p "$W/fmt"
   ini=$L/build/texk/web2c/luatex
   [ "${WASM:-}" != 1 ] || ini="env RETCON_START=1000000000 RETCON_WALKS=0 RETCON_HASH=0 $E"
+  # with OUTPUT=xdv, pgf's resources in the page resources (xdv-pgf.tex)
+  # (put in the format just before \dump, the end of latex.ltx, which checks
+  # that the catcodes are those of initex)
+  ini_file=lualatex.ini
+  if [ "$OUT" = xdv ]; then
+    ini_file=xdv-lualatex.ini
+    printf '%s\n' '\catcode`\{=1 \catcode`\}=2' '\let\xdvdump\dump' \
+      "\\def\\dump{\\input $T/xdv-pgf.tex \\xdvdump}" \
+      '\catcode`\{=12 \catcode`\}=12' '\input lualatex.ini' > "$W/fmt/$ini_file"
+  fi
   (cd "$W/fmt" && $ini -ini -jobname=lualatex -progname=lualatex \
-     -interaction=nonstopmode lualatex.ini > stdout.txt 2>&1) || true
+     -interaction=nonstopmode "$ini_file" > stdout.txt 2>&1) || true
   [ -s "$F" ] || { rm -f "$F"; echo "no format, see $W/fmt/stdout.txt"; exit 1; }
 fi
 failed=0

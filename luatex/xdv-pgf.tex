@@ -1,0 +1,30 @@
+% pgf's resources in LuaTeX's XDV mode: in the page resources, inline,
+% instead of objects reserved and filled at the end of the document, so that
+% the end of a page is written at once (see doc/luatex-xdv.md).
+% Not with l3pdfmanagement, which has its own (pdfmanagement-firstaid).
+\makeatletter
+\AddToHook{file/pgfrcs.sty/after}{%
+  \IfPDFManagementActiveTF{}{%
+    \def\pgfutil@setuppdfresources{%
+      \let\pgf@sys@pgf@resource@list@extgs\pgfutil@empty
+      \let\pgf@sys@pgf@resource@list@patterns\pgfutil@empty
+      \let\pgf@sys@pgf@resource@list@colorspaces\pgfutil@empty
+      \def\pgf@sys@pdf@possible@resources{%
+        /ColorSpace <<\pgf@sys@pgf@resource@list@colorspaces>>
+        /Pattern <<\pgf@sys@pgf@resource@list@patterns>>
+        /ExtGState <<\pgf@sys@pgf@resource@list@extgs>>}%
+      \let\pgf@sys@pdf@check@resources\relax
+      \def\pgf@sys@pdf@install@pageresources{%
+        {\edef\temp{\pgf@sys@pdf@possible@resources}%
+         \expandafter\global\expandafter\pdfvariable pageresources\expandafter{\temp}}}%
+      \pgf@sys@pdf@install@pageresources
+      \def\pgf@sys@addpdfresource@extgs@plain##1{%
+        \xdef\pgf@sys@pgf@resource@list@extgs{\pgf@sys@pgf@resource@list@extgs\space##1}%
+        \pgf@sys@pdf@install@pageresources}%
+      \def\pgf@sys@addpdfresource@patterns@plain##1{%
+        \xdef\pgf@sys@pgf@resource@list@patterns{\pgf@sys@pgf@resource@list@patterns\space##1}%
+        \pgf@sys@pdf@install@pageresources}%
+      \def\pgf@sys@addpdfresource@colorspaces@plain##1{%
+        \xdef\pgf@sys@pgf@resource@list@colorspaces{\pgf@sys@pgf@resource@list@colorspaces\space##1}%
+        \pgf@sys@pdf@install@pageresources}}}}
+\makeatother
