@@ -367,6 +367,14 @@ int ttstub_input_close(ttbc_input_handle_t *handle)
   return fclose(input_as_file(handle));
 }
 
+/* The copies of other files in a file read (ttstub_input_shadow of the
+   input clock): none known here, the files written are read as they are */
+const uint64_t *ttstub_input_shadow(ttbc_input_handle_t *handle, uint64_t offset, uint64_t bytes)
+{
+  (void)handle; (void)offset; (void)bytes;
+  return NULL;
+}
+
 int ttstub_input_getc(ttbc_input_handle_t *handle)
 {
   if (texpresso)
