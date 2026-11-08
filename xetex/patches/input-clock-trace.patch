@@ -89,8 +89,8 @@ diff -ru b/engine/xetex-shipout.c c/engine/xetex-shipout.c
      dvi_four(NATIVE_NODE_place(p).b32.s1);
      dvi_two(n);
 diff -ru b/engine/xetex-xetex0.c c/engine/xetex-xetex0.c
---- b/engine/xetex-xetex0.c	2026-11-09 05:20:37.932776327 +0900
-+++ c/engine/xetex-xetex0.c	2026-11-09 05:20:37.949752798 +0900
+--- b/engine/xetex-xetex0.c	2026-11-09 07:59:56.451978741 +0900
++++ c/engine/xetex-xetex0.c	2026-11-09 07:59:56.452832321 +0900
 @@ -5226,6 +5226,8 @@
              cur_ctx = cur_input.ctx;
              cur_placed = true;
@@ -100,16 +100,16 @@ diff -ru b/engine/xetex-xetex0.c c/engine/xetex-xetex0.c
              cur_chr = buffer[cur_input.loc];
              cur_input.loc++;
  
-@@ -5660,6 +5662,8 @@
-         cur_ctx = cur_input.ctx;
-         cur_placed = retcon_tag_of(t) != 0;
+@@ -5670,6 +5672,8 @@
+             t = (t / MAX_CHAR_VAL == LETTER ? LETTER : OTHER_CHAR) * MAX_CHAR_VAL + (cur_input.name - ACTIVE_BASE);
+         }
  #endif
 +        if (input_clock_trace)
 +            fprintf(input_clock_trace, "k %u %d\n", retcon_tag_of(t), t);
          cur_input.loc = LLIST_link(cur_input.loc);
  
          if (t >= CS_TOKEN_FLAG) {
-@@ -5754,6 +5758,14 @@
+@@ -5764,6 +5768,14 @@
      save_scanner_status = scanner_status;
      save_warning_index = warning_index;
      warning_index = cur_cs;

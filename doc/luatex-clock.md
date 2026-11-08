@@ -76,7 +76,9 @@ it yet.
   printing to the current string records spans (offset, tag), and
   `str_toks` gives each token it makes the tag of its span, for the string
   just made (`make_string` counts them); the characters of a control
-  sequence are all at its tag. A `\write` does the same with
+  sequence are all at its tag. A span goes on while the tags follow the
+  bytes (a run: the characters of a text copied, one span for all of
+  them), or stay the same; a token of several bytes is never in a run. A `\write` does the same with
   `tokenlist_to_cstring`, and `lprint` names the tag of each byte it
   writes (`input_clock_print_tag`): the outside keeps the runs of bytes
   that are copies of a file (the shadow of the file written), and gives
@@ -85,6 +87,13 @@ it yet.
   places they were copied from, as for the text of beamer's fragile frames
   read back from their `.vrb`. The walk's outside has no shadows
   (`kpse-io.c`).
+- **Active characters expanding to themselves.** listings makes each
+  character of a listing active, defined as `\lst@ProcessLetter a`: the
+  `a` is a token of `listings.sty`. In the expansion of an active
+  character, a letter or other character of the same code is made again
+  (`get_next_tokenlist`) at the place of the call, from untagged values
+  (a store takes the tag of its first tagged operand): the glyphs of a
+  listing are at the characters of the source. As in XeTeX's patch.
 
 The synctex fields of the glyphs no longer hold synctex's data: LuaTeX's
 own SyncTeX is wrong for glyphs with this patch.
