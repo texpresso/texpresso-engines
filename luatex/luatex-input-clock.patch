@@ -198,8 +198,8 @@ diff -ruN a/luatexdir/tex/expand.c b/luatexdir/tex/expand.c
      if (n > 0) {
 diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
 --- a/luatexdir/tex/inputstack.c	2026-11-05 17:30:41.074099370 +0900
-+++ b/luatexdir/tex/inputstack.c	2026-11-05 20:52:37.547650624 +0900
-@@ -37,6 +37,589 @@
++++ b/luatexdir/tex/inputstack.c	2026-11-09 05:21:14.257926090 +0900
+@@ -37,6 +37,634 @@
  
  in_state_record cur_input;
  
@@ -699,6 +699,51 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
 +
 +/*tex
 +
++    The places of the characters show_token_list prints to the current
++    string (\meaning, \detokenize...): spans (the offset in |cur_string|
++    where a token begins, its tag), for |str_toks| to give each character
++    the tag of its token (the characters of a control sequence all at its
++    tag: one made by \csname has no text at its tag). The spans are of the
++    string being made, counted by |make_string|: |str_toks| takes them for
++    the string just made only.
++
++*/
++
++static input_clock_span *input_clock_spans = NULL;
++static int input_clock_span_count = 0, input_clock_span_cap = 0;
++static unsigned int input_clock_spans_string = 0;
++unsigned int input_clock_strings_made = 0;
++
++void input_clock_print_span(unsigned int tag)
++{
++    if (selector != new_string)
++        return;
++    if (input_clock_spans_string != input_clock_strings_made) {
++        input_clock_span_count = 0;
++        input_clock_spans_string = input_clock_strings_made;
++    }
++    if (input_clock_span_count && input_clock_spans[input_clock_span_count - 1].at == (int) cur_length)
++        input_clock_span_count--;
++    if (input_clock_span_count == input_clock_span_cap) {
++        input_clock_span_cap = input_clock_span_cap ? 2 * input_clock_span_cap : 64;
++        input_clock_spans = xrealloc(input_clock_spans, (unsigned) input_clock_span_cap * sizeof *input_clock_spans);
++    }
++    input_clock_spans[input_clock_span_count].at = (int) cur_length;
++    input_clock_spans[input_clock_span_count++].tag = tag;
++}
++
++/*tex The spans of the string just made, if any: their count, 0 otherwise. */
++
++int input_clock_made_spans(const input_clock_span **spans)
++{
++    if (input_clock_spans_string + 1 != input_clock_strings_made || !input_clock_span_count)
++        return 0;
++    *spans = input_clock_spans;
++    return input_clock_span_count;
++}
++
++/*tex
++
 +    The trace of the clock, for tools/luatex/clock-check: with the variable
 +    |INPUT_CLOCK_TRACE| set to a file name, each glyph shipped out (|g| tag
 +    context character font unicode: the |tounicode| of the character in hex,
@@ -789,7 +834,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
  /*tex The number of lines in the buffer, less one: */
  
  int in_open = 0;
-@@ -516,6 +1099,8 @@
+@@ -516,6 +1144,8 @@
      istate = token_list;
      istart = p;
      token_type = (unsigned char) t;
@@ -798,7 +843,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
      if (t >= macro) {
          /*tex The token list starts with a reference count. */
          add_token_ref(p);
-@@ -613,6 +1198,7 @@
+@@ -613,6 +1243,7 @@
      istart = p;
      token_type = backed_up;
      iloc = p;
@@ -806,7 +851,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
  }
  
  /*tex
-@@ -677,6 +1263,49 @@
+@@ -677,6 +1308,49 @@
      line_partial = false;
      /*tex Prepare terminal input \SYNCTEX\ information. */
      synctex_tag = 0;
@@ -858,7 +903,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
  /*tex
 diff -ruN a/luatexdir/tex/inputstack.h b/luatexdir/tex/inputstack.h
 --- a/luatexdir/tex/inputstack.h	2026-11-05 17:30:41.074127773 +0900
-+++ b/luatexdir/tex/inputstack.h	2026-11-05 20:47:31.548144510 +0900
++++ b/luatexdir/tex/inputstack.h	2026-11-09 05:21:14.257784023 +0900
 @@ -38,6 +38,22 @@
      signed short cattable_field:16; /* category table used by the current line (see textoken.c) */
      boolean partial_field:8;        /* is the current line partial? (see textoken.c) */
@@ -882,7 +927,7 @@ diff -ruN a/luatexdir/tex/inputstack.h b/luatexdir/tex/inputstack.h
  } in_state_record;
  
  extern in_state_record *input_stack;
-@@ -56,6 +72,82 @@
+@@ -56,6 +72,86 @@
  #  define  line_catcode_table cur_input.cattable_field
  #  define  line_partial cur_input.partial_field
  
@@ -944,6 +989,10 @@ diff -ruN a/luatexdir/tex/inputstack.h b/luatexdir/tex/inputstack.h
 +extern void input_clock_error_char(int c);
 +extern void input_clock_error_end_line(void);
 +extern void input_clock_error_record(void);
++typedef struct { int at; unsigned int tag; } input_clock_span;
++extern unsigned int input_clock_strings_made;
++extern void input_clock_print_span(unsigned int tag);
++extern int input_clock_made_spans(const input_clock_span **spans);
 +
 +/*tex
 +    The place of the next byte read at the current level.
@@ -1077,6 +1126,17 @@ diff -ruN a/luatexdir/tex/printing.c b/luatexdir/tex/printing.c
      switch (selector) {
          case no_print:
              return;
+diff -ruN a/luatexdir/tex/stringpool.c b/luatexdir/tex/stringpool.c
+--- a/luatexdir/tex/stringpool.c	2026-11-05 17:30:41.074804744 +0900
++++ b/luatexdir/tex/stringpool.c	2026-11-09 05:21:14.257991182 +0900
+@@ -107,6 +107,7 @@
+     pool_size += cur_length;
+     reset_cur_string();
+     str_ptr++;
++    input_clock_strings_made++;
+     return (str_ptr - 1);
+ }
+ 
 diff -ruN a/luatexdir/tex/texfileio.c b/luatexdir/tex/texfileio.c
 --- a/luatexdir/tex/texfileio.c	2026-11-05 17:30:41.074880018 +0900
 +++ b/luatexdir/tex/texfileio.c	2026-11-05 20:52:26.964533071 +0900
@@ -1327,7 +1387,7 @@ diff -ruN a/luatexdir/tex/textcodes.c b/luatexdir/tex/textcodes.c
  
 diff -ruN a/luatexdir/tex/textoken.c b/luatexdir/tex/textoken.c
 --- a/luatexdir/tex/textoken.c	2026-11-05 17:30:41.075147426 +0900
-+++ b/luatexdir/tex/textoken.c	2026-11-05 20:47:31.549943013 +0900
++++ b/luatexdir/tex/textoken.c	2026-11-09 05:21:23.036880761 +0900
 @@ -165,15 +165,16 @@
          p = fix_mem_end;
      } else {
@@ -1350,7 +1410,31 @@ diff -ruN a/luatexdir/tex/textoken.c b/luatexdir/tex/textoken.c
          }
          memset(voidcast(fixmem + fix_mem_max + 1), 0, t * sizeof(smemory_word));
          fix_mem_max += t;
-@@ -1228,6 +1229,9 @@
+@@ -405,6 +406,7 @@
+             tprint_esc("CLOBBERED.");
+             return;
+         }
++        input_clock_print_span(retcon_tag_of(token_info(p)));
+         if (token_info(p) >= cs_token_flag) {
+             if (!((inhibit_par_tokens) && (token_info(p) == par_token)))
+                 print_cs(token_info(p) - cs_token_flag);
+@@ -456,6 +458,7 @@
+                             return;
+                         break;
+                     case end_match_cmd:
++                        input_clock_print_span(0); /* (not in the source) */
+                         if (c == 0)
+                             tprint("->");
+                         break;
+@@ -467,6 +470,7 @@
+         }
+         p = token_link(p);
+     }
++    input_clock_print_span(0);
+     if (p != null)
+         tprint_esc("ETC.");
+ }
+@@ -1228,6 +1232,9 @@
    SWITCH:
      if (iloc <= ilimit) {
          /*tex current line not yet finished */
@@ -1360,7 +1444,7 @@ diff -ruN a/luatexdir/tex/textoken.c b/luatexdir/tex/textoken.c
          do_buffer_to_unichar(cur_chr, iloc);
        RESWITCH:
          if (detokenized_line()) {
-@@ -1787,6 +1791,10 @@
+@@ -1787,6 +1794,10 @@
          }
          l = k;
          ilimit = ilimit - d;
@@ -1371,7 +1455,7 @@ diff -ruN a/luatexdir/tex/textoken.c b/luatexdir/tex/textoken.c
          while (l <= ilimit) {
              buffer[l] = buffer[l + d];
              l++;
-@@ -1821,6 +1829,7 @@
+@@ -1821,6 +1832,7 @@
              if (iname <= 20) {
                  if (pseudo_input()) {
                      /*tex Not end of file; set |ilimit|. */
@@ -1379,7 +1463,7 @@ diff -ruN a/luatexdir/tex/textoken.c b/luatexdir/tex/textoken.c
                      firm_up_the_line();
                      line_catcode_table = DEFAULT_CAT_TABLE;
                      if ((iname == 19) && (pseudo_lines(pseudo_files) == null))
-@@ -1845,6 +1854,7 @@
+@@ -1845,6 +1857,7 @@
                              break;
                          case 1:
                              /*tex string */
@@ -1387,7 +1471,7 @@ diff -ruN a/luatexdir/tex/textoken.c b/luatexdir/tex/textoken.c
                              firm_up_the_line();
                              line_catcode_table = (short) luacstring_cattable();
                              line_partial = (signed char) luacstring_partial();
-@@ -1979,6 +1989,11 @@
+@@ -1979,6 +1992,11 @@
  static boolean get_next_tokenlist(void)
  {
      register halfword t = token_info(iloc);
@@ -1399,3 +1483,40 @@ diff -ruN a/luatexdir/tex/textoken.c b/luatexdir/tex/textoken.c
      /*tex Move to next. */
      iloc = token_link(iloc);
      if (t >= cs_token_flag) {
+@@ -2205,11 +2223,20 @@
+     halfword t;
+     /*tex index into string */
+     unsigned char *k, *l;
++    /*tex each token at the place of its character if the string was printed
++        by show_token_list (|input_clock_print_span|), else at the ambient
++        place */
++    const input_clock_span *span = NULL;
++    int spans = s.s == str_string(str_ptr - 1) ? input_clock_made_spans(&span) : 0, j = 0;
++    unsigned int tag = cur_tag;
+     p = temp_token_head;
+     set_token_link(p, null);
+     k = s.s;
+     l = k + s.l;
+     while (k < l) {
++        while (j < spans && span[j].at <= (int) (k - s.s))
++            j++;
++        cur_tag = j > 0 && span[j - 1].tag ? span[j - 1].tag : tag;
+         t = pool_to_unichar(k);
+         k += utf8_size(t);
+         if (t == ' ')
+@@ -2218,6 +2245,7 @@
+             t = other_token + t;
+         fast_store_new_token(t);
+     }
++    cur_tag = tag;
+     return p;
+ }
+ 
+@@ -2982,6 +3010,7 @@
+             get_token();
+             scanner_status = save_scanner_status;
+             push_selector;
++            input_clock_print_span(0); /* (the prefix, "macro:") */
+             print_meaning();
+             pop_selector;
+             break;
