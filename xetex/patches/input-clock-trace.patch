@@ -1,10 +1,10 @@
 diff -ru b/engine/xetex-io.c c/engine/xetex-io.c
---- b/engine/xetex-io.c	2026-11-09 04:26:34.233829688 +0900
-+++ c/engine/xetex-io.c	2026-11-09 04:40:47.964305226 +0900
-@@ -143,6 +143,28 @@
- uint32_t input_clock, cur_tag;
- uint32_t input_clock_name_tag, input_clock_opening;
- uint32_t input_clock_print_tag;
+--- b/engine/xetex-io.c	2026-11-09 05:20:37.929971528 +0900
++++ c/engine/xetex-io.c	2026-11-09 05:20:37.947663702 +0900
+@@ -177,6 +177,28 @@
+         e->k = -1;
+     return tag;
+ }
 +
 +/* the trace of the clock, to INPUT_CLOCK_TRACE/NAME.trace, NAME being the
 +   first file opened: files, log entries, lines and tokens; written to the
@@ -30,7 +30,7 @@ diff -ru b/engine/xetex-io.c c/engine/xetex-io.c
  input_clock_entry *input_clock_log;
  int32_t input_clock_log_len, input_clock_log_cap;
  char **input_clock_files;
-@@ -209,6 +231,8 @@
+@@ -243,6 +265,8 @@
      input_clock_calls[i].parent = parent;
      input_clock_calls[i].tag = tag;
      input_clock_call_hash[h] = i;
@@ -39,7 +39,7 @@ diff -ru b/engine/xetex-io.c c/engine/xetex-io.c
      return i;
  }
  
-@@ -604,6 +628,9 @@
+@@ -638,6 +662,9 @@
      e->file = file;
      e->offset = offset;
      e->parent = cur_input.clock_parent;
@@ -49,7 +49,7 @@ diff -ru b/engine/xetex-io.c c/engine/xetex-io.c
  }
  
  /* The line of buffer[first..last), of [bytes] from [offset] in [file]
-@@ -630,6 +657,9 @@
+@@ -664,6 +691,9 @@
          if (pos < size)
              input_clock_push(input_clock + (uint32_t)pos, file, offset + pos);
      }
@@ -59,7 +59,7 @@ diff -ru b/engine/xetex-io.c c/engine/xetex-io.c
      cur_input.line_base = input_clock;
      cur_input.reduced_by = 0;
      input_clock += size;
-@@ -671,6 +701,9 @@
+@@ -705,6 +735,9 @@
      (*f)->serial = input_clock_file_count;
      input_clock_files = xrealloc(input_clock_files, (input_clock_file_count + 1) * sizeof *input_clock_files);
      input_clock_files[input_clock_file_count++] = xstrdup(name_of_file);
@@ -71,7 +71,7 @@ diff -ru b/engine/xetex-io.c c/engine/xetex-io.c
          /* sniff encoding form */
 diff -ru b/engine/xetex-shipout.c c/engine/xetex-shipout.c
 --- b/engine/xetex-shipout.c	2026-11-08 21:56:19.404219219 +0900
-+++ c/engine/xetex-shipout.c	2026-11-09 04:40:26.909122202 +0900
++++ c/engine/xetex-shipout.c	2026-11-09 04:57:18.955296532 +0900
 @@ -90,6 +90,15 @@
      for (i = 0; i < len; i = j, n++)
          for (j = i + 1; j < len && NATIVE_NODE_tag(p, j) == NATIVE_NODE_tag(p, j - 1) + 1; j++)
@@ -89,9 +89,9 @@ diff -ru b/engine/xetex-shipout.c c/engine/xetex-shipout.c
      dvi_four(NATIVE_NODE_place(p).b32.s1);
      dvi_two(n);
 diff -ru b/engine/xetex-xetex0.c c/engine/xetex-xetex0.c
---- b/engine/xetex-xetex0.c	2026-11-09 04:26:15.469947585 +0900
-+++ c/engine/xetex-xetex0.c	2026-11-09 04:40:26.909875393 +0900
-@@ -5225,6 +5225,8 @@
+--- b/engine/xetex-xetex0.c	2026-11-09 05:20:37.932776327 +0900
++++ c/engine/xetex-xetex0.c	2026-11-09 05:20:37.949752798 +0900
+@@ -5226,6 +5226,8 @@
              cur_ctx = cur_input.ctx;
              cur_placed = true;
  #endif
@@ -100,7 +100,7 @@ diff -ru b/engine/xetex-xetex0.c c/engine/xetex-xetex0.c
              cur_chr = buffer[cur_input.loc];
              cur_input.loc++;
  
-@@ -5659,6 +5661,8 @@
+@@ -5660,6 +5662,8 @@
          cur_ctx = cur_input.ctx;
          cur_placed = retcon_tag_of(t) != 0;
  #endif
@@ -109,7 +109,7 @@ diff -ru b/engine/xetex-xetex0.c c/engine/xetex-xetex0.c
          cur_input.loc = LLIST_link(cur_input.loc);
  
          if (t >= CS_TOKEN_FLAG) {
-@@ -5753,6 +5757,14 @@
+@@ -5754,6 +5758,14 @@
      save_scanner_status = scanner_status;
      save_warning_index = warning_index;
      warning_index = cur_cs;
@@ -125,12 +125,12 @@ diff -ru b/engine/xetex-xetex0.c c/engine/xetex-xetex0.c
      /* the call: where the name was read, in the caller of the macros it
         ends (a tail call, whose level is ended before this one begins) */
 diff -ru b/engine/xetex-xetexd.h c/engine/xetex-xetexd.h
---- b/engine/xetex-xetexd.h	2026-11-08 21:57:08.927222009 +0900
-+++ c/engine/xetex-xetexd.h	2026-11-09 04:40:47.964410338 +0900
-@@ -538,6 +538,8 @@
-    outside reads it as the bytes of a \write reach the file, for the places
-    in the sources of the text written */
- extern uint32_t input_clock_print_tag;
+--- b/engine/xetex-xetexd.h	2026-11-09 05:20:37.930027275 +0900
++++ c/engine/xetex-xetexd.h	2026-11-09 05:20:37.947721561 +0900
+@@ -541,6 +541,8 @@
+ typedef struct { pool_pointer k; uint32_t tag; UTF16_code c; } input_clock_pool_char;
+ void input_clock_pool_put(pool_pointer k, UTF16_code c);
+ uint32_t input_clock_pool_take(pool_pointer k);
 +#include <stdio.h>
 +extern FILE *input_clock_trace;
  /* The contexts of the macro calls (see xetex-io.c), with INPUT_CLOCK_CALLS */

@@ -160,7 +160,7 @@ if listed:
         ch = t[i] if i < len(t) else ''
         if tok >= 0x1FFFFFF:
             if ch == '\\' or (i < len(t) and ord(ch) == tok - 0x1FFFFFF - 1): c['cs'] += 1; continue
-        elif ord(ch) == tok % 0x200000 or (i < len(t) and caret(t, i) == tok % 0x200000):
+        elif i < len(t) and (ord(ch) == tok % 0x200000 or caret(t, i) == tok % 0x200000):
             c['char'] += 1; continue
         c['other'] += 1
         if len(samples) < 12: samples.append((tok, files[f], t, i))
