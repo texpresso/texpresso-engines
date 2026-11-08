@@ -157,4 +157,9 @@ the backend differs, a new entry in LuaTeX's table of backends.
   layer that answers "directory" for a missing name must not do it for
   these (texpresso.app, `lio_dir` in `engine/src/lio.c`).
 - **piton**, `transparent`, luamplib: as in the PDF mode (tagpdf's structure tree is a document-wide entry, not written).
-- Next: minted (`-shell-escape`, Python), or piton as its replacement.
+- **minted** runs its Python executable, `latexminted`, through the
+  restricted shell escape (`latexminted` is in TeX Live's
+  `shell_escape_commands`), and talks to it through files. texpresso.app
+  answers it in its worker (`app/minted.js`: Pygments' styles, the code
+  split by highlight.js), from `lio_system`; native TeXpresso can run the
+  real one. Not specific to this mode.
