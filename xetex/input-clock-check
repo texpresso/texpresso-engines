@@ -2,8 +2,9 @@
 """Check a trace of the input clock of XeTeX (tools/xetex-input-clock-trace.patch,
 written to INPUT_CLOCK_TRACE): each tag of a token read from a file, resolved
 with the log of the clock alone (as a client would), must give the character
-of the buffer it was read from, decoded from the file; the end-of-line
-character is at the index after the last character of the line. The
+of the buffer it was read from, decoded from the file: a tag is the
+offset of the line plus the bytes (UTF-8) of the characters before it;
+the end-of-line character is after the last character of the line. The
 parents of the log make a stack of files: one parent for all the entries
 of a file, and climbing them reaches the main file.
 
@@ -47,7 +48,7 @@ clocks = [e[0] for e in log]
 assert clocks == sorted(clocks), 'log not in order of the clock'
 
 def resolve(tag):
-    """the file, line start and index of tag, from the log"""
+    """the file, line start and byte of tag in the line, from the log"""
     i = bisect.bisect_right(clocks, tag) - 1
     if i < 0: return None
     clock, f, off, _ = log[i]
@@ -77,6 +78,15 @@ def caret(t, i):
     if i + 2 < len(t) and ord(t[i + 2]) < 128: return (ord(t[i + 2]) + 64) % 128
     return None
 
+def index(t, b):
+    """the index of the character of t at byte b (UTF-8), or None"""
+    n = 0
+    for i, ch in enumerate(t):
+        if n == b: return i
+        if n > b: return None
+        n += len(ch.encode('utf-8', 'surrogatepass'))
+    return len(t) if n == b else None
+
 bad = 0
 # the lines: their bases resolve to their offsets
 for base, f, off, nbytes, n in lines:
@@ -89,12 +99,13 @@ counts = {'file': 0, 'reduced': 0, 'eol': 0, 'pseudo': 0, 'none': 0}
 for tag, c in tokens:
     r = resolve(tag)
     if r is None: counts['none'] += 1; continue
-    f, start, i = r
+    f, start, b = r
     if f < 0: counts['pseudo'] += 1; continue
     t = chars(contents(f), start)
+    i = index(t, b)
     if i == len(t): counts['eol'] += 1; continue
-    if i < len(t) and ord(t[i]) == c: counts['file'] += 1; continue
-    if i < len(t) and caret(t, i) == c: counts['reduced'] += 1; continue
+    if i is not None and i < len(t) and ord(t[i]) == c: counts['file'] += 1; continue
+    if i is not None and i < len(t) and caret(t, i) == c: counts['reduced'] += 1; continue
     bad += 1
     if bad <= 10:
         print('tag %d: %r in the buffer, %s line at %d: %r' % (tag, chr(c), files[f], start, t))
@@ -154,6 +165,8 @@ if listed:
         f, start, i = r
         if f < 0: c['pseudo'] += 1; continue
         t = chars(contents(f), start)
+        i = index(t, i)
+        if i is None: i = len(t) + 1  # (within a character)
         if i == len(t):
             # the end-of-line character, as a space or \\par
             c['eol'] += 1; continue
@@ -185,6 +198,8 @@ if calls:
         f, start, i = r
         if f < 0: c['pseudo'] += 1; continue
         t = chars(contents(f), start)
+        i = index(t, i)
+        if i is None: i = len(t) + 1  # (within a character)
         if t[i + 1:i + 1 + len(name)] == name: c['name'] += 1; continue
         c['other'] += 1
         if len(samples) < 12: samples.append((name, files[f], t, i))
@@ -221,6 +236,8 @@ if calls and len(ctxs) > 1:
         f, start, i = r
         if f < 0: c['pseudo'] += 1; continue
         t = chars(contents(f), start)
+        i = index(t, i)
+        if i is None: i = len(t) + 1  # (within a character)
         if t[i + 1:i + 1 + len(name)] == name: c['name'] += 1; continue
         c['other'] += 1
         if len(samples) < 8: samples.append((name, files[f], t, i))
