@@ -142,8 +142,8 @@ diff -ruN a/luatexdir/tex/equivalents.c b/luatexdir/tex/equivalents.c
                          /*tex Restore the saved value: */
                          eqtb[p] = save_word(save_ptr);
 diff -ruN a/luatexdir/tex/errors.c b/luatexdir/tex/errors.c
---- a/luatexdir/tex/errors.c	2026-11-05 17:30:41.073920135 +0900
-+++ b/luatexdir/tex/errors.c	2026-11-05 18:59:00.039612548 +0900
+--- a/luatexdir/tex/errors.c	2026-11-09 12:55:37.259215033 +0900
++++ b/luatexdir/tex/errors.c	2026-11-09 12:55:48.028629071 +0900
 @@ -133,6 +133,7 @@
      } else {
          tprint_nl("! ");
@@ -160,6 +160,15 @@ diff -ruN a/luatexdir/tex/errors.c b/luatexdir/tex/errors.c
      callback_id = callback_defined(show_error_hook_callback);
      if (callback_id > 0) {
          set_last_error_context();
+@@ -1034,6 +1036,8 @@
+         saved_new_line_char = new_line_char_par;
+         new_line_char_par = 10;
+         report_id = callback_defined(show_lua_error_hook_callback);
++        /*tex The message of the error: its first line (not print_err's) */
++        input_clock_error_begin(1);
+         if (report_id == 0) {
+ 	    if (p != NULL)
+ 	      tprint(p);
 diff -ruN a/luatexdir/tex/expand.c b/luatexdir/tex/expand.c
 --- a/luatexdir/tex/expand.c	2026-11-05 17:30:41.073968318 +0900
 +++ b/luatexdir/tex/expand.c	2026-11-05 18:11:04.633642363 +0900
