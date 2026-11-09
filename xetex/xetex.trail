@@ -42,6 +42,11 @@ snapshot-up-to 4096
 deferred pdf_files_close destroy_font_manager terminate_font_manager
 deferred deleteLayoutEngine TECkit_DisposeConverter
 
+# The layout engines of the native fonts (with their font) are made by
+# load_native_font: undoing it after a backtrack leaked them, a font each
+# time a rerun loaded it again
+undone createLayoutEngine deleteLayoutEngine
+
 # Static buffers of measure_native_node (xetex-ext.c), always reallocated
 # before use, and dangling between the calls
 transient advances positions glyphs
