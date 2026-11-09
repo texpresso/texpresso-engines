@@ -198,8 +198,8 @@ diff -ruN a/luatexdir/tex/expand.c b/luatexdir/tex/expand.c
      if (n > 0) {
 diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
 --- a/luatexdir/tex/inputstack.c	2026-11-05 17:30:41.074099370 +0900
-+++ b/luatexdir/tex/inputstack.c	2026-11-09 08:03:34.539019458 +0900
-@@ -37,6 +37,757 @@
++++ b/luatexdir/tex/inputstack.c	2026-11-09 09:41:18.770638890 +0900
+@@ -37,6 +37,935 @@
  
  in_state_record cur_input;
  
@@ -254,12 +254,24 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
 +
 +*/
 +
++static void input_clock_line_runs(int file, long long offset, long long bytes, const unsigned long long *run);
++
 +void input_clock_line(int file, long long offset, long long bytes, FILE *f)
++{
++    input_clock_line_runs(file, offset, bytes, f && bytes && file >= 0
++        ? luatex_input_shadow(f, (unsigned long long) offset, (unsigned long long) bytes) : NULL);
++}
++
++/*tex
++    The same, with the runs of the line that are copies of other files
++    (quadruples: offset in the line, length, file, offset there; ended by a
++    length 0), or |NULL|.
++*/
++
++static void input_clock_line_runs(int file, long long offset, long long bytes, const unsigned long long *run)
 +{
 +    long long n = (long long) (last - first) + 1, size = bytes > n ? bytes : n, pos = 0;
 +    input_clock_entry *e = input_clock_log_len ? &input_clock_log[input_clock_log_len - 1] : NULL;
-+    const unsigned long long *run = f && bytes && file >= 0
-+        ? luatex_input_shadow(f, (unsigned long long) offset, (unsigned long long) bytes) : NULL;
 +    /*tex A new entry, unless the line continues the bytes of the last one. */
 +    if (file < 0 || !e || e->file != file || e->offset + (long long) (input_clock - e->clock) != offset
 +        || e->parent != cur_input.clock_parent_field)
@@ -381,8 +393,14 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
 +}
 +
 +/*tex The line of |buffer[first..last)| of a file whose text is kept: */
++static void input_clock_text_line_runs(int file, const unsigned long long *run);
 +
 +void input_clock_text_line(int file)
++{
++    input_clock_text_line_runs(file, NULL);
++}
++
++static void input_clock_text_line_runs(int file, const unsigned long long *run)
 +{
 +    input_clock_text *t = &input_clock_texts[file];
 +    long long n = (long long) (last - first) + 1;
@@ -393,7 +411,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
 +    }
 +    memcpy(t->text + t->len, buffer + first, (size_t) (n - 1));
 +    t->text[t->len + n - 1] = '\n';
-+    input_clock_line(file, t->len, n, NULL);
++    input_clock_line_runs(file, t->len, n, run);
 +    t->len += n;
 +}
 +
@@ -406,11 +424,171 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
 +static int input_clock_pseudo_files[3] = { -1, -1, -1 };
 +static const char *input_clock_pseudo_names[3] = { "<\\scantokens>", "<tex.print>", "<terminal>" };
 +
++/*tex
++    The lines of the pseudo files of \scantokens: the places of their bytes,
++    those of the tokens shown (the spans of the string, as
++    |string_to_pseudo| makes its lines), by the node of the line (records
++    chained in buckets, with a free list). The line read last
++    (|pseudo_input|) is logged where its bytes follow one another in a file:
++    the text of \scantokens{...} is placed where it was read, the code of
++    \mintinline (fvextra reads it again) in the source.
++*/
++
++#define INPUT_CLOCK_PSEUDO_BUCKETS 4096
++typedef struct { int node, len, next; unsigned int *tags; } input_clock_pseudo;
++static input_clock_pseudo *input_clock_pseudos = NULL;
++static int input_clock_pseudo_count = 0, input_clock_pseudo_cap = 0, input_clock_pseudo_free = -1;
++static int *input_clock_pseudo_heads = NULL;
++static int input_clock_pseudo_read = -1;
++
++static int *input_clock_pseudo_link(int node)
++{
++    int *l;
++    if (!input_clock_pseudo_heads) {
++        input_clock_pseudo_heads = xmalloc(INPUT_CLOCK_PSEUDO_BUCKETS * sizeof *input_clock_pseudo_heads);
++        memset(input_clock_pseudo_heads, -1, INPUT_CLOCK_PSEUDO_BUCKETS * sizeof *input_clock_pseudo_heads);
++    }
++    l = &input_clock_pseudo_heads[(unsigned int) node % INPUT_CLOCK_PSEUDO_BUCKETS];
++    while (*l >= 0 && input_clock_pseudos[*l].node != node)
++        l = &input_clock_pseudos[*l].next;
++    return l;
++}
++
++static void input_clock_pseudo_release(int i)
++{
++    free(input_clock_pseudos[i].tags);
++    input_clock_pseudos[i].tags = NULL;
++    input_clock_pseudos[i].next = input_clock_pseudo_free;
++    input_clock_pseudo_free = i;
++}
++
++/*tex The line |node| is no more; |read|: it is the one read. */
++
++void input_clock_pseudo_drop(int node, int read)
++{
++    int *l = input_clock_pseudo_link(node), i = *l;
++    if (read && input_clock_pseudo_read >= 0) {
++        input_clock_pseudo_release(input_clock_pseudo_read);
++        input_clock_pseudo_read = -1;
++    }
++    if (i < 0)
++        return;
++    *l = input_clock_pseudos[i].next;
++    if (read)
++        input_clock_pseudo_read = i;
++    else
++        input_clock_pseudo_release(i);
++}
++
++/*tex The line |node| is made of the bytes |[from, to)| of the string just made. */
++
++void input_clock_pseudo_keep(int node, int from, int to)
++{
++    const input_clock_span *span = NULL;
++    int spans = input_clock_made_spans(&span), j = 0, k, i, *l;
++    unsigned int *tags = NULL;
++    input_clock_pseudo_drop(node, 0);
++    for (k = from; k < to && spans; k++) {
++        unsigned int tag;
++        while (j < spans && span[j].at <= k)
++            j++;
++        tag = j > 0 && span[j - 1].tag
++            ? span[j - 1].tag + (span[j - 1].run ? (unsigned int) (k - span[j - 1].at) : 0) : 0;
++        if (tag && !tags)
++            tags = xcalloc((unsigned) (to - from), sizeof *tags);
++        if (tags)
++            tags[k - from] = tag;
++    }
++    if (!tags)
++        return;
++    if (input_clock_pseudo_free >= 0) {
++        i = input_clock_pseudo_free;
++        input_clock_pseudo_free = input_clock_pseudos[i].next;
++    } else {
++        if (input_clock_pseudo_count == input_clock_pseudo_cap) {
++            input_clock_pseudo_cap = input_clock_pseudo_cap ? 2 * input_clock_pseudo_cap : 64;
++            input_clock_pseudos = xrealloc(input_clock_pseudos, (unsigned) input_clock_pseudo_cap * sizeof *input_clock_pseudos);
++        }
++        i = input_clock_pseudo_count++;
++    }
++    l = input_clock_pseudo_link(node);
++    input_clock_pseudos[i].node = node;
++    input_clock_pseudos[i].len = to - from;
++    input_clock_pseudos[i].tags = tags;
++    input_clock_pseudos[i].next = *l;
++    *l = i;
++}
++
++/*tex The entry of the log of |tag|: the last at or before it, or -1. */
++
++static int input_clock_entry_of(unsigned int tag)
++{
++    int lo = 0, hi = input_clock_log_len;
++    while (lo < hi) {
++        int mid = lo + (hi - lo) / 2;
++        if (input_clock_log[mid].clock <= tag)
++            lo = mid + 1;
++        else
++            hi = mid;
++    }
++    return lo - 1;
++}
++
++/*tex The runs of the line read last of a pseudo file, or |NULL|. */
++
++static unsigned long long *input_clock_pseudo_runs(void)
++{
++    int r = input_clock_pseudo_read, n, i, j, k, runs = 0;
++    unsigned long long *run = NULL;
++    unsigned int *tags;
++    if (r < 0)
++        return NULL;
++    tags = input_clock_pseudos[r].tags;
++    n = input_clock_pseudos[r].len < last - first ? input_clock_pseudos[r].len : last - first;
++    for (i = 0; i < n; i = j) {
++        j = i + 1;
++        /*tex (the bytes of a control sequence are all at the place of its escape character: the others are not there) */
++        k = tags[i] && (i == 0 || tags[i] != tags[i - 1]) ? input_clock_entry_of(tags[i]) : -1;
++        if (k < 0 || input_clock_log[k].file < 0 || input_clock_texts[input_clock_log[k].file].text)
++            continue;
++        /*tex (the bytes that follow one another in the entry) */
++        while (j < n && tags[j] == tags[j - 1] + 1
++               && (k + 1 >= input_clock_log_len || tags[j] < input_clock_log[k + 1].clock))
++            j++;
++        /*tex
++            A byte alone is there only as the escape of a control sequence,
++            or between two bytes of the text (as x in "int x = 1" read
++            again, whose spaces have no place): a token from the format has
++            the place of the last one read, the name of a control sequence
++            printed without its escape that of the escape.
++        */
++        if (j - i < 2 && buffer[first + i] != '\\'
++            && !(i >= 2 && tags[i - 2] + 2 == tags[i] && tags[i - 2] >= input_clock_log[k].clock)
++            && !(i + 2 < n && tags[i + 2] == tags[i] + 2
++                 && (k + 1 >= input_clock_log_len || tags[i + 2] < input_clock_log[k + 1].clock)))
++            continue;
++        if (!run)
++            run = xmalloc((4 * (unsigned) n + 4) * sizeof *run);
++        run[4 * runs] = (unsigned long long) i;
++        run[4 * runs + 1] = (unsigned long long) (j - i);
++        run[4 * runs + 2] = (unsigned long long) input_clock_log[k].file;
++        run[4 * runs + 3] = (unsigned long long) (input_clock_log[k].offset + (tags[i] - input_clock_log[k].clock));
++        runs++;
++    }
++    if (run)
++        run[4 * runs + 1] = 0;
++    input_clock_pseudo_release(r);
++    input_clock_pseudo_read = -1;
++    return run;
++}
++
 +void input_clock_pseudo_line(int kind)
 +{
++    unsigned long long *run = kind == 0 ? input_clock_pseudo_runs() : NULL;
 +    if (input_clock_pseudo_files[kind] < 0)
 +        input_clock_pseudo_files[kind] = input_clock_open_text(input_clock_pseudo_names[kind]);
-+    input_clock_text_line(input_clock_pseudo_files[kind]);
++    input_clock_text_line_runs(input_clock_pseudo_files[kind], run);
++    free(run);
 +}
 +
 +const char *input_clock_file_text(int file, long long *len)
@@ -957,7 +1135,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
  /*tex The number of lines in the buffer, less one: */
  
  int in_open = 0;
-@@ -516,6 +1267,8 @@
+@@ -516,6 +1445,8 @@
      istate = token_list;
      istart = p;
      token_type = (unsigned char) t;
@@ -966,7 +1144,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
      if (t >= macro) {
          /*tex The token list starts with a reference count. */
          add_token_ref(p);
-@@ -613,6 +1366,7 @@
+@@ -613,6 +1544,7 @@
      istart = p;
      token_type = backed_up;
      iloc = p;
@@ -974,7 +1152,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
  }
  
  /*tex
-@@ -677,6 +1431,49 @@
+@@ -677,6 +1609,49 @@
      line_partial = false;
      /*tex Prepare terminal input \SYNCTEX\ information. */
      synctex_tag = 0;
@@ -1024,9 +1202,34 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
  }
  
  /*tex
+@@ -807,6 +1782,7 @@
+         if (sz == 1)
+             sz = 2;
+         r = new_node(pseudo_line_node, sz);
++        input_clock_pseudo_keep(r, (int) m, (int) l);
+         i = r;
+         while (--sz > 1) {
+             w.b0 = s[m++];
+@@ -941,6 +1917,7 @@
+             max_buf_stack = last + 1;
+         while ((last > first) && (buffer[last - 1] == ' '))
+             decr(last);
++        input_clock_pseudo_drop(p, 1);
+         flush_node(p);
+     }
+     return true;
+@@ -955,6 +1932,8 @@
+ void pseudo_close(void)
+ {
+     halfword p;
++    for (p = pseudo_lines(pseudo_files); p != null; p = vlink(p))
++        input_clock_pseudo_drop(p, 0);
+     p = vlink(pseudo_files);
+     flush_node(pseudo_files);
+     pseudo_files = p;
 diff -ruN a/luatexdir/tex/inputstack.h b/luatexdir/tex/inputstack.h
 --- a/luatexdir/tex/inputstack.h	2026-11-05 17:30:41.074127773 +0900
-+++ b/luatexdir/tex/inputstack.h	2026-11-09 08:02:56.523855673 +0900
++++ b/luatexdir/tex/inputstack.h	2026-11-09 08:57:19.737561570 +0900
 @@ -38,6 +38,22 @@
      signed short cattable_field:16; /* category table used by the current line (see textoken.c) */
      boolean partial_field:8;        /* is the current line partial? (see textoken.c) */
@@ -1050,7 +1253,7 @@ diff -ruN a/luatexdir/tex/inputstack.h b/luatexdir/tex/inputstack.h
  } in_state_record;
  
  extern in_state_record *input_stack;
-@@ -56,6 +72,96 @@
+@@ -56,6 +72,98 @@
  #  define  line_catcode_table cur_input.cattable_field
  #  define  line_partial cur_input.partial_field
  
@@ -1084,6 +1287,8 @@ diff -ruN a/luatexdir/tex/inputstack.h b/luatexdir/tex/inputstack.h
 +extern int input_clock_open_text(const char *name);
 +extern void input_clock_text_line(int file);
 +extern void input_clock_pseudo_line(int kind);
++extern void input_clock_pseudo_keep(int node, int from, int to);
++extern void input_clock_pseudo_drop(int node, int read);
 +extern const char *input_clock_file_text(int file, long long *len);
 +extern int input_clock_read_files[17];
 +extern void input_clock_trace_glyph(halfword p);

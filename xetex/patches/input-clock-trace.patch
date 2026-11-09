@@ -1,6 +1,6 @@
 diff -ru b/engine/xetex-io.c c/engine/xetex-io.c
---- b/engine/xetex-io.c	2026-11-09 05:20:37.929971528 +0900
-+++ c/engine/xetex-io.c	2026-11-09 05:20:37.947663702 +0900
+--- b/engine/xetex-io.c	2026-11-09 09:41:18.770491028 +0900
++++ c/engine/xetex-io.c	2026-11-09 09:41:18.770544281 +0900
 @@ -177,6 +177,28 @@
          e->k = -1;
      return tag;
@@ -49,7 +49,7 @@ diff -ru b/engine/xetex-io.c c/engine/xetex-io.c
  }
  
  /* The line of buffer[first..last), of [bytes] from [offset] in [file]
-@@ -664,6 +691,9 @@
+@@ -675,6 +702,9 @@
          if (pos < size)
              input_clock_push(input_clock + (uint32_t)pos, file, offset + pos);
      }
@@ -59,7 +59,7 @@ diff -ru b/engine/xetex-io.c c/engine/xetex-io.c
      cur_input.line_base = input_clock;
      cur_input.reduced_by = 0;
      input_clock += size;
-@@ -705,6 +735,9 @@
+@@ -861,6 +891,9 @@
      (*f)->serial = input_clock_file_count;
      input_clock_files = xrealloc(input_clock_files, (input_clock_file_count + 1) * sizeof *input_clock_files);
      input_clock_files[input_clock_file_count++] = xstrdup(name_of_file);
@@ -89,9 +89,9 @@ diff -ru b/engine/xetex-shipout.c c/engine/xetex-shipout.c
      dvi_four(NATIVE_NODE_place(p).b32.s1);
      dvi_two(n);
 diff -ru b/engine/xetex-xetex0.c c/engine/xetex-xetex0.c
---- b/engine/xetex-xetex0.c	2026-11-09 07:59:56.451978741 +0900
-+++ c/engine/xetex-xetex0.c	2026-11-09 07:59:56.452832321 +0900
-@@ -5226,6 +5226,8 @@
+--- b/engine/xetex-xetex0.c	2026-11-09 08:55:40.617074638 +0900
++++ c/engine/xetex-xetex0.c	2026-11-09 08:55:40.627139400 +0900
+@@ -5227,6 +5227,8 @@
              cur_ctx = cur_input.ctx;
              cur_placed = true;
  #endif
@@ -100,7 +100,7 @@ diff -ru b/engine/xetex-xetex0.c c/engine/xetex-xetex0.c
              cur_chr = buffer[cur_input.loc];
              cur_input.loc++;
  
-@@ -5670,6 +5672,8 @@
+@@ -5671,6 +5673,8 @@
              t = (t / MAX_CHAR_VAL == LETTER ? LETTER : OTHER_CHAR) * MAX_CHAR_VAL + (cur_input.name - ACTIVE_BASE);
          }
  #endif
@@ -109,7 +109,7 @@ diff -ru b/engine/xetex-xetex0.c c/engine/xetex-xetex0.c
          cur_input.loc = LLIST_link(cur_input.loc);
  
          if (t >= CS_TOKEN_FLAG) {
-@@ -5764,6 +5768,14 @@
+@@ -5765,6 +5769,14 @@
      save_scanner_status = scanner_status;
      save_warning_index = warning_index;
      warning_index = cur_cs;

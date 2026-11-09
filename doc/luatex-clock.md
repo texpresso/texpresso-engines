@@ -28,6 +28,17 @@ it yet.
   per file read through a Lua reader (`open_read_file`) or a pipe, under
   its name. The parents of the entries tell the invocations apart. So
   every place has a text: no file -1 is left.
+- **The lines of `\scantokens`** are placed where their text was read, as
+  XeTeX's: `string_to_pseudo` keeps, by the node of each line, the tags of
+  its bytes (the spans of the string `token_show` made,
+  `input_clock_pseudo_keep`); as the line is read (`pseudo_input`, then
+  `input_clock_pseudo_line`), the bytes whose tags follow one another in an
+  entry of a file are logged there, as the runs of a shadow, and the rest in
+  `<\scantokens>`. The code of `\mintinline` (fvextra reads it again) and
+  the text of `\scantokens{...}` are placed in the source. A run of one
+  byte is kept only for an escape, or when the byte two away follows in
+  the same entry: the format's tokens carry ambient tags, so some lone
+  characters (the `x` of `int x = 42;`) stay unplaced.
 - **The tags** (`TAGS=1`). commode's tag pass (doc/annotations.md,
   section 3) carries the place of each token along the token lists, with
   `tools/luatex/luatex.tags`: the tokens of `fixmem` (`token_info`), and

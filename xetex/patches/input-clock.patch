@@ -41,7 +41,7 @@ diff -ru a/engine/xetex-ini.c b/engine/xetex-ini.c
 diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
 --- a/engine/xetex-io.c	2026-11-04 17:10:02.742018668 +0900
 +++ b/engine/xetex-io.c	2026-11-04 17:10:20.251855030 +0900
-@@ -124,6 +124,567 @@
+@@ -124,6 +124,723 @@
  }
  
  
@@ -566,12 +566,23 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
 +   are copies of another file (ttstub_input_shadow: a file written by \write
 +   and read back, as beamer's fragile frames) are read there: the clock gives
 +   their characters the places they were copied from. */
++static void input_clock_line_runs(int32_t file, uint64_t offset, uint64_t bytes, const uint64_t *run);
++
 +void
 +input_clock_line(int32_t file, uint64_t offset, uint64_t bytes, rust_input_handle_t handle)
 +{
++    input_clock_line_runs(file, offset, bytes,
++                          handle && bytes && file >= 0 ? ttstub_input_shadow(handle, offset, bytes) : NULL);
++}
++
++/* The same, with the runs of the line that are copies of other files
++   (quadruples: offset in the line, length, file, offset there; ended by a
++   length 0), or NULL */
++static void
++input_clock_line_runs(int32_t file, uint64_t offset, uint64_t bytes, const uint64_t *run)
++{
 +    uint64_t n = (uint64_t)(last - first) + 1, size = bytes > n ? bytes : n, pos = 0;
 +    input_clock_entry *e = input_clock_log_len ? &input_clock_log[input_clock_log_len - 1] : NULL;
-+    const uint64_t *run = handle && bytes && file >= 0 ? ttstub_input_shadow(handle, offset, bytes) : NULL;
 +
 +    /* a new entry, unless the line continues the bytes of the last one */
 +    if (file < 0 || !e || e->file != file || e->offset + (input_clock - e->clock) != offset
@@ -588,6 +599,151 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
 +    cur_input.line_base = input_clock;
 +    cur_input.reduced_by = 0;
 +    input_clock += size;
++}
++
++/* The lines of the pseudo files of \scantokens: the places of their
++   characters, those of the tokens shown (input_clock_pool_take, as
++   pseudo_start makes the lines of the string), by the node of the line
++   (records chained in buckets, with a free list). A line read
++   (pseudo_input) is logged where its characters follow one another in a
++   file: the text of \scantokens{...} is placed where it was read, the
++   code of \mintinline (fvextra reads it again) in the source. */
++#define INPUT_CLOCK_PSEUDO_BUCKETS 4096
++typedef struct { int32_t node, len, next; uint32_t *tags; } input_clock_pseudo;
++static input_clock_pseudo *input_clock_pseudos;
++static int32_t input_clock_pseudo_count, input_clock_pseudo_cap, input_clock_pseudo_free = -1;
++static int32_t *input_clock_pseudo_heads;
++
++static int32_t *
++input_clock_pseudo_link(int32_t node)
++{
++    int32_t *l;
++
++    if (!input_clock_pseudo_heads) {
++        input_clock_pseudo_heads = xmalloc(INPUT_CLOCK_PSEUDO_BUCKETS * sizeof *input_clock_pseudo_heads);
++        memset(input_clock_pseudo_heads, -1, INPUT_CLOCK_PSEUDO_BUCKETS * sizeof *input_clock_pseudo_heads);
++    }
++    l = &input_clock_pseudo_heads[(uint32_t)node % INPUT_CLOCK_PSEUDO_BUCKETS];
++    while (*l >= 0 && input_clock_pseudos[*l].node != node)
++        l = &input_clock_pseudos[*l].next;
++    return l;
++}
++
++/* The line [node] is no more */
++void
++input_clock_pseudo_drop(int32_t node)
++{
++    int32_t *l = input_clock_pseudo_link(node), i = *l;
++
++    if (i < 0)
++        return;
++    *l = input_clock_pseudos[i].next;
++    free(input_clock_pseudos[i].tags);
++    input_clock_pseudos[i].next = input_clock_pseudo_free;
++    input_clock_pseudo_free = i;
++}
++
++/* The line [node] is made of the characters [from, to) of the pool */
++void
++input_clock_pseudo_keep(int32_t node, pool_pointer from, pool_pointer to)
++{
++    uint32_t *tags = NULL;
++    int32_t i, *l;
++    pool_pointer k;
++
++    input_clock_pseudo_drop(node);
++    for (k = from; k < to; k++) {
++        uint32_t tag = input_clock_pool_take(k);
++        if (tag && !tags)
++            tags = xcalloc(to - from, sizeof *tags);
++        if (tags)
++            tags[k - from] = tag;
++    }
++    if (!tags)
++        return;
++    if (input_clock_pseudo_free >= 0) {
++        i = input_clock_pseudo_free;
++        input_clock_pseudo_free = input_clock_pseudos[i].next;
++    } else {
++        if (input_clock_pseudo_count == input_clock_pseudo_cap) {
++            input_clock_pseudo_cap = input_clock_pseudo_cap ? 2 * input_clock_pseudo_cap : 64;
++            input_clock_pseudos = xrealloc(input_clock_pseudos, input_clock_pseudo_cap * sizeof *input_clock_pseudos);
++        }
++        i = input_clock_pseudo_count++;
++    }
++    l = input_clock_pseudo_link(node);
++    input_clock_pseudos[i].node = node;
++    input_clock_pseudos[i].len = to - from;
++    input_clock_pseudos[i].tags = tags;
++    input_clock_pseudos[i].next = *l;
++    *l = i;
++}
++
++/* The entry of the log of [tag]: the last at or before it, or -1 */
++static int32_t
++input_clock_entry_of(uint32_t tag)
++{
++    int32_t lo = 0, hi = input_clock_log_len;
++
++    while (lo < hi) {
++        int32_t mid = lo + (hi - lo) / 2;
++        if (input_clock_log[mid].clock <= tag)
++            lo = mid + 1;
++        else
++            hi = mid;
++    }
++    return lo - 1;
++}
++
++/* The line [node] of a pseudo file enters cur_input (pseudo_input, its
++   node freed) */
++void
++input_clock_pseudo_line(int32_t node)
++{
++    int32_t r = *input_clock_pseudo_link(node), n, i, j, k, runs = 0;
++    uint64_t *run = NULL;
++    uint32_t *tags;
++
++    if (r < 0) {
++        input_clock_line_runs(-1, 0, 0, NULL);
++        return;
++    }
++    tags = input_clock_pseudos[r].tags;
++    n = input_clock_pseudos[r].len < last - first ? input_clock_pseudos[r].len : last - first;
++    for (i = 0; i < n; i = j) {
++        j = i + 1;
++        /* (the characters of a control sequence are all at the place of
++           its escape character: the others are not there) */
++        k = tags[i] && (i == 0 || tags[i] != tags[i - 1]) ? input_clock_entry_of(tags[i]) : -1;
++        if (k < 0 || input_clock_log[k].file < 0)
++            continue;
++        /* (the characters that follow one another in the entry) */
++        while (j < n && tags[j] == tags[j - 1] + 1 &&
++               (k + 1 >= input_clock_log_len || tags[j] < input_clock_log[k + 1].clock))
++            j++;
++        /* a character alone is there only as the escape of a control
++           sequence, or between two characters of the text (as x in "int x
++           = 1" read again, whose spaces have no place): a token from the
++           format has the place of the last one read, the name of a control
++           sequence printed without its escape that of the escape */
++        if (j - i < 2 && buffer[first + i] != '\\' &&
++            !(i >= 2 && tags[i - 2] + 2 == tags[i] && tags[i - 2] >= input_clock_log[k].clock) &&
++            !(i + 2 < n && tags[i + 2] == tags[i] + 2 &&
++              (k + 1 >= input_clock_log_len || tags[i + 2] < input_clock_log[k + 1].clock)))
++            continue;
++        if (!run)
++            run = xmalloc((4 * (size_t)n + 4) * sizeof *run);
++        run[4 * runs] = i;
++        run[4 * runs + 1] = j - i;
++        run[4 * runs + 2] = input_clock_log[k].file;
++        run[4 * runs + 3] = input_clock_log[k].offset + (tags[i] - input_clock_log[k].clock);
++        runs++;
++    }
++    if (run)
++        run[4 * runs + 1] = 0;
++    input_clock_line_runs(-1, 0, 0, run);
++    free(run);
++    input_clock_pseudo_drop(node);
 +}
 +
 +static int
@@ -609,7 +765,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
  int
  u_open_in(UFILE **f, int32_t filefmt, const char *fopen_mode, int32_t mode, int32_t encodingData)
  {
-@@ -140,11 +701,15 @@
+@@ -140,11 +857,15 @@
      (*f)->savedChar = -1;
      (*f)->skipNextLF = 0;
      (*f)->handle = handle;
@@ -627,7 +783,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
  
          if (B1 == 0xfe && B2 == 0xff)
              mode = UTF16BE;
-@@ -152,18 +717,18 @@
+@@ -152,18 +873,18 @@
              mode = UTF16LE;
          else if (B1 == 0 && B2 != 0) {
              mode = UTF16BE;
@@ -650,7 +806,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
              mode = UTF8;
          }
      }
-@@ -229,6 +794,7 @@
+@@ -229,6 +950,7 @@
          /* NULL 'handle' means this: */
          _tt_abort ("reads from synthetic \"terminal\" file #0 should never happen");
  
@@ -658,7 +814,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
      last = first;
  
      if (f->encodingMode == ICUMAPPING) {
-@@ -241,21 +807,23 @@
+@@ -241,21 +963,23 @@
              byteBuffer = xmalloc(buf_size + 1);
  
          /* Recognize either LF or CR as a line terminator; skip initial LF if prev line ended with CR.  */
@@ -686,7 +842,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
  
          if (i != EOF && i != '\n' && i != '\r')
              buffer_overflow();
-@@ -295,7 +863,7 @@
+@@ -295,7 +1019,7 @@
          if (f->skipNextLF) {
              f->skipNextLF = 0;
              if (i == '\n')
@@ -695,7 +851,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
          }
  
          switch (norm) {
-@@ -311,8 +879,10 @@
+@@ -311,8 +1035,10 @@
                      while (tmpLen < buf_size && (i = get_uni_c(f)) != EOF && i != '\n' && i != '\r')
                          utf32Buf[tmpLen++] = i;
  
@@ -707,7 +863,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
  
                  /* We didn't get the whole line because our buffer was too small.  */
                  if (i != EOF && i != '\n' && i != '\r')
-@@ -327,8 +897,10 @@
+@@ -327,8 +1053,10 @@
                      while (last < buf_size && (i = get_uni_c(f)) != EOF && i != '\n' && i != '\r')
                          buffer[last++] = i;
  
@@ -719,7 +875,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
  
                  /* We didn't get the whole line because our buffer was too small.  */
                  if (i != EOF && i != '\n' && i != '\r')
-@@ -350,6 +922,8 @@
+@@ -350,6 +1078,8 @@
      while (last > first && IS_SPC_OR_EOL(buffer[last - 1]))
          --last;
  
@@ -728,7 +884,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
      return true;
  }
  
-@@ -384,25 +958,25 @@
+@@ -384,25 +1114,25 @@
  
      switch (f->encodingMode) {
          case UTF8:
@@ -758,7 +914,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
                      if (c < 0x80 || c >= 0xC0)
                          goto bad_utf8;
                      rval <<= 6;
-@@ -412,7 +986,7 @@
+@@ -412,7 +1142,7 @@
  
                  bad_utf8:
                      if (c != EOF)
@@ -767,7 +923,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
                  case 5:
                  case 4:
                      bad_utf8_warning();
-@@ -429,14 +1003,14 @@
+@@ -429,14 +1159,14 @@
              break;
  
          case UTF16BE:
@@ -786,7 +942,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
                      if (lo >= 0xdc00 && lo <= 0xdfff)
                          rval = 0x10000 + (rval - 0xd800) * 0x400 + (lo - 0xdc00);
                      else {
-@@ -449,12 +1023,12 @@
+@@ -449,12 +1179,12 @@
              break;
  
          case UTF16LE:
@@ -803,7 +959,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
                      if (lo >= 0xdc00 && lo <= 0xdfff)
                          rval = 0x10000 + (rval - 0xd800) * 0x400 + (lo - 0xdc00);
                      else {
-@@ -467,7 +1041,7 @@
+@@ -467,7 +1197,7 @@
              break;
  
          case RAW:
@@ -825,11 +981,14 @@ diff -ru a/engine/xetex-io.h b/engine/xetex-io.h
  } UFILE;
  
  
-@@ -31,6 +34,13 @@
+@@ -31,6 +34,16 @@
  void u_close(UFILE *f);
  int u_open_in(UFILE **f, int32_t filefmt, const char* fopen_mode, int32_t mode, int32_t encodingData);
  int get_uni_c(UFILE* f);
 +void input_clock_line(int32_t file, uint64_t offset, uint64_t bytes, rust_input_handle_t handle);
++void input_clock_pseudo_keep(int32_t node, int32_t from, int32_t to);
++void input_clock_pseudo_drop(int32_t node);
++void input_clock_pseudo_line(int32_t node);
 +/* The runs of [bytes] from [offset] of the file read by [handle] that are
 +   copies of the text of another file (written by \write from it): the
 +   outside gives them, as quadruples (offset in the line, length, serial of
@@ -1068,11 +1227,19 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
          while ((last > first) && (buffer[last - 1] == ' ' ))
              last--;
          free_node(p, sz);
-+        input_clock_line(-1, 0, 0, NULL);
++        input_clock_pseudo_line(p);
          return true;
      }
  }
-@@ -4408,6 +4413,7 @@
+@@ -3990,6 +3995,7 @@
+ 
+         p = q;
+         q = mem[p].b32.s1;
++        input_clock_pseudo_drop(p);
+         free_node(p, mem[p].b32.s0);
+     }
+ }
+@@ -4408,6 +4414,7 @@
          return;
      }
  
@@ -1080,7 +1247,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
      if (eqtb[p].b16.s0 == cur_level)
          eq_destroy(eqtb[p]);
      else if (cur_level > LEVEL_ONE)
-@@ -4435,6 +4441,7 @@
+@@ -4435,6 +4442,7 @@
  void geq_define(int32_t p, uint16_t t, int32_t e)
  {
  
@@ -1088,7 +1255,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
      eq_destroy(eqtb[p]);
      eqtb[p].b16.s0 = LEVEL_ONE;
      eqtb[p].b16.s1 = t;
-@@ -4516,6 +4523,7 @@
+@@ -4516,6 +4524,7 @@
                      if (eqtb[p].b16.s0 == LEVEL_ONE) {
                          eq_destroy(save_stack[save_ptr]);
                      } else {
@@ -1096,7 +1263,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
                          eq_destroy(eqtb[p]);
                          eqtb[p] = save_stack[save_ptr];
                      }
-@@ -4896,6 +4904,9 @@
+@@ -4896,6 +4905,9 @@
      cur_input.state = TOKEN_LIST;
      cur_input.start = p;
      cur_input.index = t;
@@ -1106,7 +1273,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
  
      if (t >= MACRO) {
          mem[p].b32.s0++;
-@@ -4988,6 +4999,9 @@
+@@ -4988,6 +5000,9 @@
      cur_input.start = p;
      cur_input.index = BACKED_UP;
      cur_input.loc = p;
@@ -1116,7 +1283,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
  }
  
  void
-@@ -5032,6 +5046,39 @@
+@@ -5032,6 +5047,39 @@
      cur_input.state = MID_LINE;
      cur_input.name = 0;
      cur_input.synctex_tag = 0;
@@ -1156,7 +1323,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
  }
  
  void
-@@ -5173,6 +5220,12 @@
+@@ -5173,6 +5221,12 @@
      if (cur_input.state != TOKEN_LIST) { /*355:*/
      texswitch:
          if (cur_input.loc <= cur_input.limit) {
@@ -1169,7 +1336,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
              cur_chr = buffer[cur_input.loc];
              cur_input.loc++;
  
-@@ -5251,6 +5304,9 @@
+@@ -5251,6 +5305,9 @@
                                              buffer[k - 1] = c - 64;
                                          d = 2;
                                          cur_input.limit = cur_input.limit - d;
@@ -1179,7 +1346,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
                                          while (k <= cur_input.limit) {
                                              buffer[k] = buffer[k + d];
                                              k++;
-@@ -5279,6 +5335,9 @@
+@@ -5279,6 +5336,9 @@
                                      buffer[k - 1] = cur_chr;
                                      d = 2 * sup_count - 1;
                                      cur_input.limit = cur_input.limit - d;
@@ -1189,7 +1356,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
  
                                      while (k <= cur_input.limit) {
                                          buffer[k] = buffer[k + d];
-@@ -5319,6 +5378,9 @@
+@@ -5319,6 +5379,9 @@
                                              buffer[k - 1] = c - 64;
                                          d = 2;
                                          cur_input.limit = cur_input.limit - d;
@@ -1199,7 +1366,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
                                          while (k <= cur_input.limit) {
                                              buffer[k] = buffer[k + d];
                                              k++;
-@@ -5347,6 +5409,9 @@
+@@ -5347,6 +5410,9 @@
                                      buffer[k - 1] = cur_chr;
                                      d = 2 * sup_count - 1;
                                      cur_input.limit = cur_input.limit - d;
@@ -1209,7 +1376,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
                                      while (k <= cur_input.limit) {
                                          buffer[k] = buffer[k + d];
                                          k++;
-@@ -5588,6 +5653,23 @@
+@@ -5588,6 +5654,23 @@
          }
      } else if (cur_input.loc != TEX_NULL) { /* if we're inputting from a non-null token list: */
          t = mem[cur_input.loc].b32.s0;
@@ -1233,7 +1400,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
          cur_input.loc = LLIST_link(cur_input.loc);
  
          if (t >= CS_TOKEN_FLAG) {
-@@ -5682,6 +5764,19 @@
+@@ -5682,6 +5765,19 @@
      save_scanner_status = scanner_status;
      save_warning_index = warning_index;
      warning_index = cur_cs;
@@ -1253,7 +1420,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
      ref_count = cur_chr;
      r = mem[ref_count].b32.s1;
      n = 0;
-@@ -5972,6 +6067,10 @@
+@@ -5972,6 +6068,10 @@
          end_token_list();
  
      begin_token_list(ref_count, MACRO);
@@ -1264,7 +1431,15 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
      cur_input.name = warning_index;
      cur_input.loc = mem[r].b32.s1;
  
-@@ -9147,6 +9246,9 @@
+@@ -9080,6 +9180,7 @@
+         mem[q].b32.s1 = r;
+         q = r;
+         mem[q].b32.s0 = sz;
++        input_clock_pseudo_keep(q, m, l);
+         while (sz > 2) {
+ 
+             sz--;
+@@ -9147,6 +9248,9 @@
      int32_t q;
      int32_t t;
      pool_pointer k;
@@ -1274,7 +1449,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
  
      if (pool_ptr + 1 > pool_size)
          overflow("pool size", pool_size - init_pool_ptr);
-@@ -9156,6 +9258,8 @@
+@@ -9156,6 +9260,8 @@
      k = b;
  
      while (k < pool_ptr) {
@@ -1283,7 +1458,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
          t = str_pool[k];
  
          if (t == ' ' && cat == 0) {
-@@ -9189,6 +9293,7 @@
+@@ -9189,6 +9295,7 @@
          k++;
      }
  
@@ -1291,7 +1466,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
      pool_ptr = b;
      return p;
  }
-@@ -9699,7 +9804,9 @@
+@@ -9699,7 +9806,9 @@
          break;
  
      case MEANING_CODE:
@@ -1301,7 +1476,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
          break;
  
      case FONT_NAME_CODE:
-@@ -10827,6 +10934,7 @@
+@@ -10827,6 +10936,7 @@
          get_x_token();
      } while (cur_cmd == SPACER || cur_cmd == RELAX);
  
@@ -1309,7 +1484,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
      back_input();
  
      if (cur_cmd == LEFT_BRACE) {
-@@ -10966,6 +11074,7 @@
+@@ -10966,6 +11076,7 @@
           * input is saved as the stringpool strings `cur_{name,area,ext}` and the
           * UTF-8 string `name_of_file`. */
          scan_file_name();
@@ -1317,7 +1492,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
      }
  
      pack_file_name(cur_name, cur_area, cur_ext);
-@@ -11172,7 +11281,7 @@
+@@ -11172,7 +11283,7 @@
      int32_t l;
      int32_t q;
  
@@ -1326,7 +1501,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
      q = get_node(l);
      NODE_type(q) = WHATSIT_NODE;
  
-@@ -11182,6 +11291,9 @@
+@@ -11182,6 +11293,9 @@
          NODE_subtype(q) = NATIVE_WORD_NODE;
  
      NATIVE_NODE_size(q) = l;
@@ -1336,7 +1511,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
      NATIVE_NODE_font(q) = f;
      NATIVE_NODE_length(q) = n;
      NATIVE_NODE_glyph_count(q) = 0;
-@@ -11246,21 +11358,24 @@
+@@ -11246,21 +11360,24 @@
              if (map_char_to_glyph(f, c) == 0)
                  char_warning(f, c);
  
@@ -1366,7 +1541,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
          }
      }
  
-@@ -11486,7 +11601,7 @@
+@@ -11486,7 +11603,7 @@
              for_end = len - 1;
              if (i <= for_end)
                  do
@@ -1375,7 +1550,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
                  while (i++ < for_end);
          }
          set_native_metrics(cur_list.tail, (INTPAR(xetex_use_glyph_metrics) > 0));
-@@ -11518,7 +11633,7 @@
+@@ -11518,7 +11635,7 @@
                      for_end = offs - 1;
                      if (i <= for_end)
                          do
@@ -1384,7 +1559,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
                          while (i++ < for_end);
                  }
                  set_native_metrics(cur_list.tail, (INTPAR(xetex_use_glyph_metrics) > 0));
-@@ -12302,7 +12417,7 @@
+@@ -12302,7 +12419,7 @@
                                          for_end = mem[ppp + 4].b16.s1 - 1;
                                          if (k <= for_end)
                                              do {
@@ -1393,7 +1568,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
                                                  total_chars++;
                                              }
                                              while (k++ < for_end);
-@@ -16291,6 +16406,8 @@
+@@ -16291,6 +16408,8 @@
          {
              get_token();
              print_nl_cstr("> ");
@@ -1402,7 +1577,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
              if (cur_cs != 0) {
                  sprint_cs(cur_cs);
                  print_char('=');
-@@ -16349,6 +16466,7 @@
+@@ -16349,6 +16468,7 @@
          {
              p = the_toks();
              print_nl_cstr("> ");
@@ -1410,7 +1585,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
              token_show(TEMP_HEAD);
              flush_list(mem[TEMP_HEAD].b32.s1);
              goto common_ending;
-@@ -16362,6 +16480,7 @@
+@@ -16362,6 +16482,7 @@
              print_file_line();
          else
              print_nl_cstr("! ");
@@ -1418,7 +1593,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
          print_cstr("OK");
      }
      if (selector == SELECTOR_TERM_AND_LOG) {
-@@ -17570,9 +17689,9 @@
+@@ -17570,9 +17691,9 @@
                  native_text = xrealloc(native_text, native_text_size * sizeof(UTF16_code));
              }
  
@@ -1430,7 +1605,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
              native_len++;
          } else {
              while (native_text_size <= native_len + 1) {
-@@ -17580,7 +17699,7 @@
+@@ -17580,7 +17701,7 @@
                  native_text = xrealloc(native_text, native_text_size * sizeof(UTF16_code));
              }
  
@@ -1439,7 +1614,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
              native_len++;
          }
  
-@@ -17625,6 +17744,9 @@
+@@ -17625,6 +17746,9 @@
  collected:
          if ((font_mapping[main_f] != NULL)) {
              main_k = apply_mapping(font_mapping[main_f], native_text, native_len);
@@ -1449,7 +1624,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
              native_len = 0;
  
              while (native_text_size <= native_len + main_k) {
-@@ -17721,7 +17843,7 @@
+@@ -17721,7 +17845,7 @@
                          for_end = mem[main_pp + 4].b16.s1 - 1;
                          if (main_p <= for_end)
                              do {
@@ -1458,7 +1633,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
                                  native_len++;
                              }
                              while (main_p++ < for_end);
-@@ -17732,7 +17854,7 @@
+@@ -17732,7 +17856,7 @@
                          for_end = main_h - 1;
                          if (main_p <= for_end)
                              do {
@@ -1467,7 +1642,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
                                  native_len++;
                              }
                              while (main_p++ < for_end);
-@@ -17814,7 +17936,7 @@
+@@ -17814,7 +17938,7 @@
                      for_end = mem[main_pp + 4].b16.s1 - 1;
                      if (main_p <= for_end)
                          do
@@ -1476,7 +1651,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
                          while (main_p++ < for_end);
                  }
                  {
-@@ -17823,7 +17945,7 @@
+@@ -17823,7 +17947,7 @@
                      for_end = main_k - 1;
                      if (main_p <= for_end)
                          do
@@ -1485,7 +1660,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
                          while (main_p++ < for_end);
                  }
                  set_native_metrics(cur_list.tail, (INTPAR(xetex_use_glyph_metrics) > 0));
-@@ -17843,7 +17965,7 @@
+@@ -17843,7 +17967,7 @@
                      for_end = main_k - 1;
                      if (main_p <= for_end)
                          do
@@ -1494,7 +1669,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
                          while (main_p++ < for_end);
                  }
                  set_native_metrics(cur_list.tail, (INTPAR(xetex_use_glyph_metrics) > 0));
-@@ -17892,12 +18014,12 @@
+@@ -17892,12 +18016,12 @@
                                  for_end = mem[main_pp + 4].b16.s1 - 1;
                                  if (t <= for_end)
                                      do {
@@ -1509,7 +1684,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
                              main_k++;
                              {
                                  register int32_t for_end;
-@@ -17905,7 +18027,7 @@
+@@ -17905,7 +18029,7 @@
                                  for_end = mem[cur_list.tail + 4].b16.s1 - 1;
                                  if (t <= for_end)
                                      do {
