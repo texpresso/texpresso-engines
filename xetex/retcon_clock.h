@@ -6,6 +6,8 @@
 typedef struct { uint32_t clock; int32_t file; uint64_t offset; uint32_t parent; } input_clock_entry;
 typedef struct { uint32_t parent, tag; } input_clock_call;
 extern const uint32_t input_clock, cur_tag;
+/* the tag of the token whose characters are printed (by \write...), or 0 */
+extern const uint32_t input_clock_print_tag;
 extern input_clock_entry *const input_clock_log;
 extern const int32_t input_clock_log_len;
 extern char **const input_clock_files;
