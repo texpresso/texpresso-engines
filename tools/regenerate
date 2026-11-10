@@ -96,6 +96,7 @@ for engine in $engines; do
     ;;
   *) echo "$engine: not an engine (xetex, luatex)"; exit 2 ;;
   esac
-  rm -rf "$gen/runtime"; cp -r "$COMMODE_RUNTIME" "$gen/runtime"
+  # (the files themselves: those of a build of dune are symbolic links)
+  rm -rf "$gen/runtime"; cp -rL "$COMMODE_RUNTIME" "$gen/runtime"
 done
 echo "Generated for $TARGET: $engines"
