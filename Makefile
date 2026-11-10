@@ -2,6 +2,8 @@
 #
 #   make [TARGET=...] [xetex] [luatex]   generate their code in build/TARGET
 #                                        (again only when its inputs change)
+#   make lib [lib-native|lib-wasm]       the engines as libraries, for
+#                                        texpresso.app (lib.mk): build/lib
 #   make check-xetex                     the XeTeX corpus: outputs compared
 #                                        with the reference engine, random
 #                                        walks, the input clock
@@ -33,6 +35,8 @@ xetex luatex:
 	@echo "$@: $(call engines_gen,$@)"
 
 WORK ?= build/work
+include lib.mk
+
 check-xetex:
 	TAGS=1 xetex/corpus/check $(WORK)/corpus clock
 check-luatex: luatex
