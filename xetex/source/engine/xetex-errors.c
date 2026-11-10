@@ -52,6 +52,10 @@ post_error_message(int need_to_print_it)
 void
 error(void)
 {
+    // The message of the error ends here: most callers end its diagnostic
+    // already, some leave it to this (\show..., scan_toks)
+    capture_to_diagnostic(NULL);
+
     if (history < HISTORY_ERROR_ISSUED)
         history = HISTORY_ERROR_ISSUED;
 

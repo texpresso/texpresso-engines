@@ -47,6 +47,9 @@ diagnostic_print_file_line(ttbc_diagnostic_t *diagnostic)
 ttbc_diagnostic_t *
 diagnostic_begin_capture_warning_here(void)
 {
+    // (one left open ends first: the driver may give the same diagnostic
+    // again, which would capture this heading)
+    capture_to_diagnostic(NULL);
     ttbc_diagnostic_t *warning = ttbc_diag_begin_warning();
     diagnostic_print_file_line(warning);
     capture_to_diagnostic(warning);
@@ -57,6 +60,9 @@ diagnostic_begin_capture_warning_here(void)
 ttbc_diagnostic_t *
 error_here_with_diagnostic(const char* message)
 {
+    // (one left open ends first: the driver may give the same diagnostic
+    // again, which would capture the "! message" below: "message! message")
+    capture_to_diagnostic(NULL);
     ttbc_diagnostic_t *error = ttbc_diag_begin_error();
     diagnostic_print_file_line(error);
     ttstub_diag_printf(error, "%s", message);
