@@ -7,8 +7,10 @@ engine from the last checkpoint before it instead of from the beginning;
 and tags, the place in the input of every token and glyph, for the caret
 and the selection in the preview.
 
-They are used by [TeXpresso](../texpresso-classic) (native, Linux and
-Windows) and [texpresso.app](../texpresso.app) (wasm, in the browser), as a
+They are used by [TeXpresso](https://github.com/texpresso/texpresso-classic)
+(native, Linux and Windows) and
+[texpresso.app](https://github.com/texpresso/texpresso.app) (wasm, in the
+browser), as a
 submodule: each has its own driver, the code that runs the engine, gives it
 files and reads its output.
 
@@ -67,3 +69,10 @@ as it is, with no commode needed. Generated in the pinned environment
 
 They need TeX Live. See the comments at the top of each script for their
 variables.
+
+## License
+
+The files written for TeXpresso are under the MIT license (LICENSE); the
+engines' sources keep their own licenses (NOTICE). As built, the engines
+(LuaTeX, and XeTeX with dvipdfmx) are under the GNU General Public License,
+version 2 or later.

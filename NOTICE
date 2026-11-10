@@ -1,0 +1,37 @@
+texpresso-engines: the licenses of its parts
+
+The files written for TeXpresso (the Makefiles, the scripts of tools/,
+xetex/ and luatex/, the annotations *.trail and *.tags, the drivers of the
+checks, the documentation) are under the MIT license (LICENSE). The other
+parts keep the licenses of their authors, stated in their files:
+
+xetex/source: the XeTeX engine of Tectonic (https://tectonic-typesetting.github.io),
+  from TeX Live's XeTeX
+  - engine/xetex-*: the Tectonic Project, MIT license; the parts from XeTeX
+    by SIL International and Jonathan Kew, MIT/X11 license
+  - engine/teckit-*: TECkit, SIL International, Common Public License or GNU
+    Lesser General Public License, at your option
+  - layout/: the layout of XeTeX, SIL International and Jonathan Kew,
+    MIT/X11 license
+  - dpx/: dvipdfmx, the dvipdfmx project team, GNU General Public License,
+    version 2 or later
+
+xetex/check/support: files of TeXpresso (common, system, providers), MIT
+  license
+
+xetex/patches, luatex/*.patch: changes to XeTeX (above) and to LuaTeX
+  (https://www.luatex.org; GNU General Public License, version 2 or later,
+  its Lua under the MIT license), under the licenses of what they change
+
+luatex/pplib: pplib, Paweł Jackowski, distributed with LuaTeX (TeX Live's
+  source/libs/pplib), under the license given there
+
+luatex/zziplib: ZZIPlib, Guido U. Draheim, GNU Library General Public
+  License version 2 or Mozilla Public License 1.1 (luatex/zziplib/COPYING.LIB,
+  README)
+
+luatex/include/kpathsea: the headers of kpathsea, GNU Lesser General Public
+  License, version 2.1 or later
+
+The engines as built (LuaTeX, and XeTeX with dvipdfmx) are therefore under
+the GNU General Public License, version 2 or later.
