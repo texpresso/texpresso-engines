@@ -1,7 +1,7 @@
 # texpresso-engines
 
 The TeX engines of TeXpresso, XeTeX and LuaTeX, made backtrackable by
-[commode](../commode)'s retcon tool: checkpoints of the whole engine, cheap
+[commode](https://github.com/texpresso/commode)'s retcon tool: checkpoints of the whole engine, cheap
 enough to take while a document is typeset, so that an edit restarts the
 engine from the last checkpoint before it instead of from the beginning;
 and tags, the place in the input of every token and glyph, for the caret
@@ -39,7 +39,7 @@ files and reads its output.
 ## Building
 
 The code of the engines is generated, not kept in the repository: commode
-must be installed, with opam (`opam pin add .` in its checkout), or given
+must be installed, with opam (`opam pin add .` in a checkout of it), or given
 by `COMMODE_PREFIX=DIR`, a prefix with `bin/boundary` and
 `share/commode/runtime` (`_build/install/default` of a checkout):
 

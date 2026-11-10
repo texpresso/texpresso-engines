@@ -10,7 +10,7 @@ if [ -z "${COMMODE_PREFIX:-}" ]; then
   elif _b=$(command -v boundary); then
     COMMODE_PREFIX=$(cd "$(dirname "$_b")/.." && pwd)
   else
-    echo "$0: commode is not installed (opam pin add . in its checkout), or set COMMODE_PREFIX" >&2; exit 2
+    echo "$0: commode is not installed (https://github.com/texpresso/commode: opam pin add . in a checkout), or set COMMODE_PREFIX" >&2; exit 2
   fi
 fi
 BOUNDARY=${BOUNDARY:-$COMMODE_PREFIX/bin/boundary}
