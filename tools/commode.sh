@@ -1,12 +1,17 @@
 # Where commode is, for the scripts that source this file: COMMODE_PREFIX,
-# its installation (bin/boundary, bin/commode, share/commode/runtime), by
-# default that of the boundary in PATH. A checkout of commode is one once
-# built: COMMODE_PREFIX=.../commode/_build/install/default.
+# its installation (bin/boundary, bin/commode, share/commode/runtime). By
+# default, the switch of opam where it is installed (opam pin add . in its
+# checkout), else the prefix of the boundary in PATH. A checkout built with
+# dune is one too: COMMODE_PREFIX=.../commode/_build/install/default.
 # Sets BOUNDARY, COMMODE and COMMODE_RUNTIME (unless set).
 if [ -z "${COMMODE_PREFIX:-}" ]; then
-  _b=$(command -v boundary) ||
-    { echo "$0: commode is not installed (no boundary in PATH): set COMMODE_PREFIX" >&2; exit 2; }
-  COMMODE_PREFIX=$(cd "$(dirname "$_b")/.." && pwd)
+  if [ "$(opam var commode:installed 2>/dev/null)" = true ]; then
+    COMMODE_PREFIX=$(opam var prefix)
+  elif _b=$(command -v boundary); then
+    COMMODE_PREFIX=$(cd "$(dirname "$_b")/.." && pwd)
+  else
+    echo "$0: commode is not installed (opam pin add . in its checkout), or set COMMODE_PREFIX" >&2; exit 2
+  fi
 fi
 BOUNDARY=${BOUNDARY:-$COMMODE_PREFIX/bin/boundary}
 COMMODE=${COMMODE:-$COMMODE_PREFIX/bin/commode}

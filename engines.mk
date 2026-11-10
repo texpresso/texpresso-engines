@@ -12,7 +12,7 @@
 # config/ (the headers of its configure). A directory
 # generated/TARGET/ENGINE of the repository is used if there is one;
 # otherwise the code is generated in build/TARGET/ENGINE by an installed
-# commode (tools/commode.sh: COMMODE_PREFIX, or the boundary in PATH), again
+# commode (tools/commode.sh: COMMODE_PREFIX, or opam's), again
 # whenever its inputs change: each GEN/stamp.mk is included, so make remakes
 # it first, then reads the makefiles again, with the code there.
 
@@ -28,9 +28,12 @@ LUATEX_GEN := $(call engines_gen,luatex)
 
 # What the code is made from: the sources, patches and annotations, and
 # commode (its boundary and runtime)
-ENGINES_BOUNDARY := $(if $(COMMODE_PREFIX),$(COMMODE_PREFIX)/bin/boundary,$(shell command -v boundary))
+ENGINES_COMMODE_PREFIX := $(or $(COMMODE_PREFIX),\
+  $(if $(filter true,$(shell opam var commode:installed 2>/dev/null)),$(shell opam var prefix)),\
+  $(patsubst %/bin/boundary,%,$(shell command -v boundary)))
+ENGINES_BOUNDARY := $(if $(ENGINES_COMMODE_PREFIX),$(ENGINES_COMMODE_PREFIX)/bin/boundary)
 ENGINES_COMMODE := $(ENGINES_BOUNDARY) \
-  $(wildcard $(dir $(ENGINES_BOUNDARY))../share/commode/runtime/*) \
+  $(wildcard $(ENGINES_COMMODE_PREFIX)/share/commode/runtime/*) \
   $(ENGINES)tools/regenerate $(ENGINES)tools/commode.sh
 XETEX_INPUTS := $(shell find $(ENGINES)xetex/source $(ENGINES)xetex/check/driver \
   $(ENGINES)xetex/check/support -type f) $(ENGINES)xetex/patches/input-clock.patch \

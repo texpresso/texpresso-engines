@@ -16,8 +16,8 @@
 #                                        it: then no commode needed to build)
 #
 # TARGET: linux-x86_64 (the default on Linux), windows-x86_64 (MinGW-w64,
-# WIN_DEPS=... from nix/windows-deps.nix). commode must be installed:
-# COMMODE_PREFIX=DIR, or its boundary in PATH (tools/commode.sh). The
+# WIN_DEPS=... from nix/windows-deps.nix). commode must be installed, with
+# opam, or COMMODE_PREFIX=DIR (tools/commode.sh). The
 # programs using the engines include engines.mk.
 
 TARGET ?= linux-$(shell uname -m)

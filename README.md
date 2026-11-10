@@ -39,8 +39,9 @@ files and reads its output.
 ## Building
 
 The code of the engines is generated, not kept in the repository: commode
-must be installed (`make install` in commode; or `COMMODE_PREFIX=DIR`, a
-prefix with `bin/boundary` and `share/commode/runtime`):
+must be installed, with opam (`opam pin add .` in its checkout), or given
+by `COMMODE_PREFIX=DIR`, a prefix with `bin/boundary` and
+`share/commode/runtime` (`_build/install/default` of a checkout):
 
     make                         # build/TARGET/xetex, build/TARGET/luatex
     make TARGET=windows-x86_64   # with WIN_DEPS (nix/windows-deps.nix)
