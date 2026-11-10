@@ -8,8 +8,7 @@
 typedef struct { uint32_t clock; int32_t file; uint64_t offset; uint32_t parent; } input_clock_entry;
 typedef struct { uint32_t parent, tag; } input_clock_call;
 extern uint32_t input_clock, cur_tag;
-/* the tag of the byte being printed by a \write (0 otherwise): the place
-   of the text written, for the shadows of the files */
+/* the tag of the token whose characters are printed (by \write...), or 0 */
 extern uint32_t input_clock_print_tag;
 extern input_clock_entry *input_clock_log;
 extern int32_t input_clock_log_len;
