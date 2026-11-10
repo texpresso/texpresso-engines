@@ -50,7 +50,7 @@ if [ -n "${LIB:-}" ]; then
   mkdir -p "$lib/include/kpathsea"
   kb=$B; [ -z "${WASM:-}" ] || kb=$WASM/build
   cp "$B"/../source/texk/kpathsea/*.h "$kb"/texk/kpathsea/*.h "$lib/include/kpathsea/"
-  cp "$K/compartment.h" "$COMMODE_RUNTIME/retcon_trail.h" "$COMMODE_RUNTIME/retcon_io.h" "$T/retcon_clock.h" "$lib/include/"
+  cp -f "$K/compartment.h" "$COMMODE_RUNTIME/retcon_trail.h" "$COMMODE_RUNTIME/retcon_io.h" "$T/retcon_clock.h" "$lib/include/"
   echo "Compartment library: $lib ($(wc -l < "$lib/exports.txt") symbols exported)"
   exit 0
 fi

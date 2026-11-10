@@ -425,7 +425,7 @@ if [ -n "${LIB:-}" ]; then
     $objcopy --keep-global-symbols="$keep" "$lib/compartment-all.o" "$lib/texpresso-retcon.o"
     rm "$lib/compartment-all.o"
   fi
-  cp "$k/compartment.h" "$k/main/tectonic_bridge_core.h" "$COMMODE_RUNTIME/retcon_trail.h" \
+  cp -f "$k/compartment.h" "$k/main/tectonic_bridge_core.h" "$COMMODE_RUNTIME/retcon_trail.h" \
     "$COMMODE_RUNTIME/retcon_io.h" "$src/include/tectonic_bridge_core_generated.h" \
     "$src/include/tectonic_bridge_flate.h" "$lib/include/"
   cat > "$lib/include/retcon_clock.h" <<'EOF2'
