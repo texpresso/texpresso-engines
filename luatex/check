@@ -1,13 +1,13 @@
 #!/bin/sh
 # Check a backtrackable LuaTeX made by build-retcon, with the system TeX
-# Live: random walks on the documents of tools/luatex/docs, whose last run
+# Live: random walks on the documents of luatex/docs, whose last run
 # is compared with a run of the same build without checkpoint, then the
 # times of big100, without checkpoint and with one every 10 steps. With
 # WASM=1, for a build for wasm32 (build-retcon with WASM=DIR): the format
 # is made by the compartment, without checkpoints (the 64-bit one cannot be
 # loaded).
 #
-#   tools/luatex/check LUATEX_DIR BUILD_DIR WORK_DIR [stress]
+#   luatex/check LUATEX_DIR BUILD_DIR WORK_DIR [stress]
 #
 # LUATEX_DIR is the source tree given to build-retcon: its LuaTeX makes
 # the format, in WORK_DIR/fmt, once. With "stress", also walks that

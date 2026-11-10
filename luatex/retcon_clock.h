@@ -1,5 +1,5 @@
 /* The input clock of the LuaTeX compartment (luatex-input-clock.patch, with
-   the API of tools/xetex-input-clock.patch), read by the outside between the
+   the API of xetex/patches/input-clock.patch), read by the outside between the
    compartment calls. (Not const: the compartment grows the arrays, and
    the outside must read the pointers again after each call.) */
 #ifndef RETCON_CLOCK_H

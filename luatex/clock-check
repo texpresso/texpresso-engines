@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Check the input clock of a LuaTeX built with CLOCK=1 or TAGS=1
-(tools/luatex/build-retcon): the tag of each glyph shipped out, resolved
+(luatex/build-retcon): the tag of each glyph shipped out, resolved
 through the log of the clock to a byte of a file, against the character of
 the glyph.
 

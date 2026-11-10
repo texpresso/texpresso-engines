@@ -1,13 +1,13 @@
 # Importing a LuaTeX release
 
-`tools/luatex/import` takes a LuaTeX release from its sources to
+`luatex/import` takes a LuaTeX release from its sources to
 backtrackable compartments, native and wasm32, and checks them. This document
 describes the pipeline, what each stage needs and produces, and what to do
-when one fails. The tools it runs are in `tools/luatex/`; their own
+when one fails. The tools it runs are in `luatex/`; their own
 comments give the details.
 
-    tools/luatex/import 1.27.11 ../luatex/import-1.27.11
-    PREVIOUS=../luatex/import-1.27.11 tools/luatex/import 1.28.0 ../luatex/import-1.28.0
+    luatex/import 1.27.11 ../luatex/import-1.27.11
+    PREVIOUS=../luatex/import-1.27.11 luatex/import 1.28.0 ../luatex/import-1.28.0
 
 ## 1. The pipeline
 
@@ -54,7 +54,7 @@ the compartment:
 2. **Instrumentation for an editor**: the input clock and the tags in the
    output, `luatex-input-clock.patch` with the annotations of
    `luatex.tags` (doc/luatex-clock.md; XeTeX has
-   `tools/xetex-input-clock.patch`), and op 250 in the DVI. This is
+   `xetex/patches/input-clock.patch`), and op 250 in the DVI. This is
    engine work, not specific to a host. The import builds with it
    (`TAGS=1`), unless `PLAIN=1`.
 3. **The host boundary**: how files are found and read, where the output
@@ -66,7 +66,7 @@ the compartment:
 
 ## 2. Running it
 
-    tools/luatex/import SOURCE OUT_DIR
+    luatex/import SOURCE OUT_DIR
 
 `SOURCE` is one of:
 
@@ -145,7 +145,7 @@ for `luatexdir.patch`:
     cp $W/luatexdir/tex/maincontrol.c $W/luatexdir/lua/luastuff.c \
        $W/luatexdir/luapeg/lpeg.c a/
     cp patched/maincontrol.c patched/luastuff.c patched/lpeg.c b/
-    diff -u a b > COMMODE/tools/luatex/luatexdir.patch   # (diff exits 1)
+    diff -u a b > COMMODE/luatex/luatexdir.patch   # (diff exits 1)
 
 and for `lua53.patch`, `a/lua53` from `$S/libs/lua53/lua53-src/src` and
 `b/lua53` from `patched/lua53`, with `diff -ru`. Remove the `.rej` and
@@ -180,7 +180,7 @@ Annotate it (`gives`, `alias`...: `doc/annotations.md`, section 2).
 
 ### check
 
-`tools/luatex/check` with the system TeX Live: random walks (rolling back
+`luatex/check` with the system TeX Live: random walks (rolling back
 to random steps and replaying) on `hello`, `long` and `big100`, each
 compared with a run of the same compartment without checkpoint (files of every
 step, a hash of the compartment's memory, and the final DVI, log and output),
@@ -242,7 +242,7 @@ differs.
 
 - `OUT_DIR/summary.txt`: what each stage reported, and the report's
   sections, compared with `PREVIOUS`'s when given.
-- `tools/luatex/clock-check` on a trace (doc/luatex-clock.md) says
+- `luatex/clock-check` on a trace (doc/luatex-clock.md) says
   whether the tags still land on their characters; the import does not
   run it (it needs fontTools).
 - Not covered yet, to do by hand or in later stages: polls inside a step (a long Lua callback is

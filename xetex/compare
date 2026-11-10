@@ -2,7 +2,7 @@
 # Typeset documents with two XeTeX engines and compare the .xdv and .log
 # outputs:
 #
-#   tools/compare-xetex REF_ENGINE NEW_ENGINE WORK_DIR DOC...
+#   xetex/compare REF_ENGINE NEW_ENGINE WORK_DIR DOC...
 #
 # A DOC is a .tex file, or a directory with a file MAIN naming its main
 # .tex file (without extension). The engines are run in -texlive mode,

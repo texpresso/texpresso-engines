@@ -1,34 +1,34 @@
 #!/bin/sh
 # Build the reference XeTeX engine of TeXpresso, which the checks compare
-# with and whose objects they link: the engine of TEXPRESSO_DIR
-# (src/engines/xetex/source: engine, dpx, layout) as a program of its own,
-# with the driver of forked processes (tools/xetex-driver, TeXpresso's
-# src/engine/main until it had only in-process engines), into OUT_DIR:
+# with and whose objects they link: the engine (xetex/source: engine, dpx,
+# layout) as a program of its own, with the driver of forked processes
+# (xetex/check/driver, TeXpresso's src/engine/main until it had only
+# in-process engines), into OUT_DIR:
 # OUT_DIR/{engine,dpx,layout,main}/*.o, OUT_DIR/common/libcommon.a (its
-# helpers, providers and system of TeXpresso) and OUT_DIR/texpresso-xetex,
+# helpers, providers and system of TeXpresso, xetex/check/support) and OUT_DIR/texpresso-xetex,
 # the layout of the build of TeXpresso the checks expected.
 #
-#   tools/build-xetex-reference TEXPRESSO_DIR OUT_DIR
+#   xetex/build-reference OUT_DIR
 #
 # With HOST=x86_64-w64-mingw32, the objects of the engine only, for Windows
-# (the MINGW=DIR of check-texpresso-retcon), with the libraries found by
-# pkg-config (the PKG_CONFIG_LIBDIR of the caller) and CFLAGS.
+# (the MINGW=DIR of xetex/build-retcon), with the libraries found by
+# pkg-config (the PKG_CONFIG_LIBDIR of the caller) and CFLAGS. REF_CC is
+# the C compiler (xetex/check-commode: commode-cc).
 set -e
-if [ $# -ne 2 ]; then sed -n '2,15s/^# \{0,1\}//p' "$0"; exit 2; fi
-tools=$(cd "$(dirname "$0")" && pwd)
-texpresso=$(cd "$1" && pwd)
-mkdir -p "$2"; out=$(cd "$2" && pwd)
-src=$texpresso/src/engines/xetex/source
-cc=${HOST:+$HOST-}gcc cxx=${HOST:+$HOST-}g++ ar=${HOST:+$HOST-}ar
+if [ $# -ne 1 ]; then sed -n '2,14s/^# \{0,1\}//p' "$0"; exit 2; fi
+here=$(cd "$(dirname "$0")" && pwd)
+mkdir -p "$1"; out=$(cd "$1" && pwd)
+src=$here/source
+cc=${REF_CC:-${HOST:+$HOST-}gcc} cxx=${HOST:+$HOST-}g++ ar=${HOST:+$HOST-}ar
 
 # the tree of the sources, with the driver next to the engine (main.c
 # includes ../engine/xetex-xetexd.h)
 t=$out/src; rm -rf "$t"; mkdir -p "$t"
 for d in engine dpx layout include; do ln -s "$src/$d" "$t/$d"; done
-cp -r "$tools/xetex-driver" "$t/main"
+cp -r "$here/check/driver" "$t/main"
 
 pkgs="freetype2 harfbuzz graphite2 fontconfig libpng icu-uc"
-txp="-I $texpresso/src/common -I $texpresso/src/system -I $texpresso/src/providers"
+txp="-I $here/check/support"
 flags="-O2 ${CFLAGS:-} -I $t/include -I $t/layout -I $t/dpx $(pkg-config --cflags $pkgs) $txp"
 dirs="engine dpx layout"; [ -n "${HOST:-}" ] || dirs="$dirs main"
 objs=
@@ -50,7 +50,7 @@ wait
 [ -z "${HOST:-}" ] || { echo "reference objects: $out"; exit 0; }
 
 mkdir -p "$out/common"; common=
-for f in "$texpresso/src/common/utils.c" "$texpresso/src/system/system_posix.c" "$texpresso"/src/providers/*.c; do
+for f in "$here/check/support"/*.c; do
   o=$out/common/$(basename "${f%.c}").o; common="$common $o"
   $cc $flags -c -o "$o" "$f"
 done

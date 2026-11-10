@@ -1,9 +1,9 @@
-# The environment of make regenerate: commode's build (OCaml, dune and its
-# libraries), the libraries whose headers the XeTeX engine includes, what
-# the build of LuaTeX needs (and bear, for its compile commands), and the
-# MinGW-w64 cross compiler with the libraries of mk/windows/deps.nix, for
-# TARGET=windows-x86_64.
-#   nix-shell --pure mk/regenerate.nix --run 'scripts/regenerate ...'
+# The pinned environment of the generation (make pinned): commode's build
+# (OCaml, dune and its libraries), the libraries whose headers the XeTeX
+# engine includes, what the build of LuaTeX needs (and bear, for its compile
+# commands), and the MinGW-w64 cross compiler with the libraries of
+# windows-deps.nix, for TARGET=windows-x86_64.
+#   nix-shell --pure nix/regenerate.nix --run 'make ...'
 { pkgs ? import ./nixpkgs.nix { } }:
 let
   win = pkgs.pkgsCross.mingwW64;
@@ -25,5 +25,5 @@ pkgs.mkShell {
     pkgs.freetype pkgs.harfbuzz pkgs.graphite2 pkgs.fontconfig pkgs.libpng pkgs.icu pkgs.zlib
   ];
   # the libraries for Windows (PKG_CONFIG_LIBDIR, for TARGET=windows-x86_64)
-  WIN_DEPS = import ./windows/deps.nix { inherit pkgs; };
+  WIN_DEPS = import ./windows-deps.nix { inherit pkgs; };
 }

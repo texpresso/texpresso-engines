@@ -1,9 +1,9 @@
 # The input clock of LuaTeX
 
-LuaTeX built by `tools/luatex/build-retcon` with `CLOCK=1` (or `TAGS=1`)
+LuaTeX built by `luatex/build-retcon` with `CLOCK=1` (or `TAGS=1`)
 knows where each glyph of its output comes from in the input: the place
 of its character, a position of the *input clock*. This is the feature
-TeXpresso's XeTeX has (`tools/xetex-input-clock.patch`), for the caret,
+TeXpresso's XeTeX has (`xetex/patches/input-clock.patch`), for the caret,
 the selection and clicks between a source and its preview. For now it is
 checked here, native and wasm (`WASM=DIR`); texpresso.app does not use
 it yet.
@@ -41,7 +41,7 @@ it yet.
   characters (the `x` of `int x = 42;`) stay unplaced.
 - **The tags** (`TAGS=1`). commode's tag pass (doc/annotations.md,
   section 3) carries the place of each token along the token lists, with
-  `tools/luatex/luatex.tags`: the tokens of `fixmem` (`token_info`), and
+  `luatex/luatex.tags`: the tokens of `fixmem` (`token_info`), and
   `cur_tok`, `cur_cs`, `cur_chr`, `cur_cmd`. Without it, a token read from
   a list takes the place of the last one read from a file.
 - **The contexts of the macro calls**, as in XeTeX: a context is a call
@@ -111,16 +111,16 @@ own SyncTeX is wrong for glyphs with this patch.
 
 ## 2. Checking it
 
-    CLOCK=1 or TAGS=1 [TAG_CHECK=1] tools/luatex/build-retcon LUATEX_DIR OUT
+    CLOCK=1 or TAGS=1 [TAG_CHECK=1] luatex/build-retcon LUATEX_DIR OUT
     INPUT_CLOCK_TRACE=doc.trace OUT/luatex --fmt=... --output-format=dvi doc.tex
-    tools/luatex/clock-check doc.trace
+    luatex/clock-check doc.trace
 
 The trace lists the glyphs shipped out (tag, context, character, font,
 tounicode), the files, the fonts used, the log and the contexts. `clock-check` resolves
 each tag to a byte of a file and compares the character there with the
 glyph's (for OpenType fonts, mapped back from the glyph index through the
 cmap of the font, with fontTools; a ligature matches the characters it
-decomposes to). On tools/luatex/docs, with `TAGS=1`:
+decomposes to). On luatex/docs, with `TAGS=1`:
 
 | | glyphs | at their character | elsewhere | untagged |
 |---|---|---|---|---|
@@ -144,13 +144,13 @@ last character read, as for `\csname`). 725,621 changes (51,416 of
 catcodes), about 11 MB. The kept texts are 45 KB. The errors and `\show`
 are captured with their messages and places.
 
-`tools/luatex/docs/clock.tex` tests the rest: an undefined control
+`luatex/docs/clock.tex` tests the rest: an undefined control
 sequence, `\show`, `\errmessage`, catcodes in a group, `\scantokens`,
 `tex.print` and `tex.sprint`, and `\read` of its own source (80 of its
 81 glyphs at their character, the lines of `\read` at their offsets).
 
 With `TAG_CHECK=1` the tags are checked at every read (hello: 40 million
-reads, big100: 2.3 billion; 0 mismatches). `tools/luatex/check` runs the
+reads, big100: 2.3 billion; 0 mismatches). `luatex/check` runs the
 random walks on a `TAGS=1` build as on any other: the DVIs, tags included,
 are identical to those of runs without checkpoints, and the hashes of the
 compartment, planes of tags included, match.
@@ -163,7 +163,7 @@ the tag pass) is about +3%.
 **wasm** (`TAGS=1 WASM=...`): the same counts as native on big100 (the
 clock differs, the format being made by the compartment), and the DVI is
 the native one once its tags are stripped. The walks are clean (those of
-`tools/luatex/check`, and big100 with two other seeds), with `TAG_CHECK=1`
+`luatex/check`, and big100 with two other seeds), with `TAG_CHECK=1`
 too (15.5 billion reads, 0 mismatches). First pass of big100, single
 runs: 9.20 s against 8.70 s without tags, 11.73 s against 11.40 s with a
 checkpoint every 10 steps.

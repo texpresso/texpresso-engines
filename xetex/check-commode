@@ -1,36 +1,40 @@
 #!/bin/sh
 # Check that commode's output is equivalent to its input on TeXpresso's
-# XeTeX engine: build the engine with every C file passed through commode,
-# typeset documents with both engines and compare the .xdv and .log files.
+# XeTeX engine: build the engine with every C file passed through commode
+# (commode-cc), typeset documents with both engines and compare the .xdv
+# and .log files.
 #
-#   tools/check-texpresso TEXPRESSO_DIR WORK_DIR DOC...
+#   xetex/check-commode WORK_DIR DOC...
 #
-# TEXPRESSO_DIR must contain a built reference engine (build/texpresso-xetex
-# and build/common/libcommon.a). A DOC is a .tex file, or a directory with a
-# file MAIN naming its main .tex file (without extension). $COMMODE_FLAGS
-# adds options to commode, e.g. -explicit-casts.
+# The reference engine is built in WORK_DIR/reference by
+# xetex/build-reference (or REF=DIR, one built before). A DOC is a .tex
+# file, or a directory with a file MAIN naming its main .tex file (without
+# extension). COMMODE_CC is commode's compiler driver (tools/commode-cc of
+# its checkout; default: commode-cc in PATH); $COMMODE_FLAGS adds options
+# to commode, e.g. -explicit-casts.
 
 set -e
 
-if [ $# -lt 3 ]; then
-  sed -n '2,13s/^# \{0,1\}//p' "$0"; exit 2
+if [ $# -lt 2 ]; then
+  sed -n '2,15s/^# \{0,1\}//p' "$0"; exit 2
 fi
 
-tools=$(cd "$(dirname "$0")" && pwd)
-texpresso=$(cd "$1" && pwd)
-mkdir -p "$2"; work=$(cd "$2" && pwd)
-shift 2
+here=$(cd "$(dirname "$0")" && pwd)
+. "$here/../tools/commode.sh"
+mkdir -p "$1"; work=$(cd "$1" && pwd)
+shift 1
 
-export COMMODE=${COMMODE:-$tools/../_build/default/bin/commode.exe}
-export PATH="$tools:$PATH"
+export COMMODE
+cc=${COMMODE_CC:-$(command -v commode-cc)} || { echo "$0: no commode-cc: set COMMODE_CC" >&2; exit 2; }
 # Without __GNUC__, graphite2 leaves this macro undefined
 export COMMODE_FLAGS="$COMMODE_FLAGS -D '_gr2_tag_fn(a)='"
 
+ref=${REF:-$work/reference}
+[ -x "$ref/texpresso-xetex" ] || "$here/build-reference" "$ref"
 build=$work/build
-rm -rf "$build"; mkdir -p "$build/common"
-cp "$texpresso/build/common/libcommon.a" "$build/common/"
-echo "Building the engine through commode (log: $build/make.log)"
-COMMODE_KEEP=$build/src make -C "$texpresso/src/engine" -j8 _CC=commode-cc \
-  BUILD="$build" > "$build/make.log" 2>&1 || { tail -20 "$build/make.log"; exit 1; }
+rm -rf "$build"; mkdir -p "$build"
+echo "Building the engine through commode (log: $build/build.log)"
+COMMODE_KEEP=$build/src REF_CC=$cc "$here/build-reference" "$build" > "$build/build.log" 2>&1 ||
+  { tail -20 "$build/build.log"; exit 1; }
 
-exec "$tools/compare-xetex" "$texpresso/build/texpresso-xetex" "$build/texpresso-xetex" "$work" "$@"
+exec "$here/compare" "$ref/texpresso-xetex" "$build/texpresso-xetex" "$work" "$@"

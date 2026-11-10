@@ -1,7 +1,7 @@
 # The libraries of the XeTeX engine, cross-built for Windows (MinGW-w64), in
 # one prefix (headers, libraries, pkg-config files). No fontconfig (its
 # 2.18 does not build for MinGW): fontconfig-shim.c stands for it.
-{ pkgs ? import ../nixpkgs.nix { } }:
+{ pkgs ? import ./nixpkgs.nix { } }:
 let
   win = pkgs.pkgsCross.mingwW64;
   # Python and its tests run on the build machine

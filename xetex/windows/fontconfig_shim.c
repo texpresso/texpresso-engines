@@ -1,5 +1,5 @@
 /* fontconfig for TeXpresso's XeTeX on Windows, as the shim of its wasm
-   build (commode/tools/wasm/shim.c): with no fonts, the documents name
+   build (tools/wasm/shim.c): with no fonts, the documents name
    their fonts by file (fontconfig 2.18 of nixpkgs does not build for
    MinGW). */
 #include <stdio.h>

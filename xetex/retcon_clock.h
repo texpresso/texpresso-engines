@@ -1,4 +1,4 @@
-/* The input clock of the compartment (tools/xetex-input-clock.patch), read by
+/* The input clock of the compartment (xetex/patches/input-clock.patch), read by
    the outside between the compartment calls */
 #ifndef RETCON_CLOCK_H
 #define RETCON_CLOCK_H

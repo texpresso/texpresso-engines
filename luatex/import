@@ -2,7 +2,7 @@
 # Import a LuaTeX release: from its source archive to backtrackable
 # compartments, native and wasm32, checked (doc/luatex-import.md).
 #
-#   tools/luatex/import SOURCE OUT_DIR
+#   luatex/import SOURCE OUT_DIR
 #
 # SOURCE is a version (1.27.11), fetched from TeX Live's LuaTeX repository
 # (LUATEX_GIT, its GitLab API), a source archive of it (the source/ folder
@@ -18,11 +18,11 @@
 #               rejects (OUT_DIR/native/patched)
 #   native      build-retcon: commode with luatex.trail, the input clock and
 #               the tags (TAGS=1, luatex.tags), compiled, linked
-#   check       tools/luatex/check on it (random walks against a run
+#   check       luatex/check on it (random walks against a run
 #               without checkpoint, times of big100)
 #   wasm-libs   build-wasm-libs: the outside libraries for wasm32
 #   wasm        build-retcon for wasm32
-#   check-wasm  tools/luatex/check on it
+#   check-wasm  luatex/check on it
 #   compare     the DVIs of the documents of the checks by the unmodified
 #               LuaTeX, the native and the wasm compartments: all identical
 #               once the tags (operations 250) are stripped, which they
@@ -41,7 +41,8 @@
 # at the first stage that fails, with the end of its log.
 set -e
 if [ $# -ne 2 ]; then sed -n '2,44s/^# \{0,1\}//p' "$0"; exit 2; fi
-T=$(cd "$(dirname "$0")" && pwd); C=$(cd "$T/../.." && pwd)
+T=$(cd "$(dirname "$0")" && pwd); E=$(cd "$T/.." && pwd)
+. "$E/tools/commode.sh"
 SOURCE=$1
 mkdir -p "$2"; O=$(cd "$2" && pwd)
 LUATEX_GIT=${LUATEX_GIT:-https://gitlab.lisn.upsaclay.fr/api/v4/projects/texlive%2Fluatex}
@@ -196,9 +197,9 @@ stage_compare() {
       [ -f "$r" ] || continue
       all=$((all + 1))
       if [ -n "$clock" ]; then
-        runs=$(python3 "$C/tools/xdv-strip-tags" -runs "$r" | wc -l)
+        runs=$(python3 "$E/tools/xdv-strip-tags" -runs "$r" | wc -l)
         if [ "$runs" -eq 0 ]; then rc=1; echo "$doc: $k has no tags ($r)"; continue; fi
-        if python3 "$C/tools/xdv-strip-tags" -same "$d/$doc.dvi" "$r"; then
+        if python3 "$E/tools/xdv-strip-tags" -same "$d/$doc.dvi" "$r"; then
           same=$((same + 1)); echo "$doc: $k identical once its $runs operations 250 are stripped"
         else rc=1; echo "$doc: $k DIFFERS, its tags stripped ($d/$doc.dvi, $r)"; fi
       elif cmp -s "$d/$doc.dvi" "$r"; then same=$((same + 1)); echo "$doc: $k identical"
@@ -212,7 +213,7 @@ stage_compare() {
 summarize() {
   {
     echo "LuaTeX import of $SOURCE, $(date '+%F %T')"
-    echo "commode $(git -C "$C" describe --always --dirty 2>/dev/null)"
+    echo "commode $COMMODE_PREFIX ($(git -C "$COMMODE_PREFIX" describe --always --dirty 2>/dev/null || echo installed))"
     for s in $ALL; do
       [ -f "$O/logs/$s.log" ] || continue
       if [ -f "$O/stamps/$s" ]; then echo "$s: done"; else echo "$s: NOT DONE"; fi

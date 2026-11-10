@@ -1,6 +1,7 @@
-# The nixpkgs of the builds and of the generation of the engines: pinned, for
-# make regenerate (the generated code has the declarations of the headers of
-# the system it is generated on: its glibc, its gcc) and the Windows build.
+# The nixpkgs of the generation of the engines: pinned, for make pinned (the
+# generated code has the declarations of the headers of
+# the system it is generated on: its glibc, its gcc) and the libraries of
+# the Windows build (windows-deps.nix).
 # (nixpkgs-unstable of 2026-11: gcc 16.2, glibc 2.44, OCaml 5.5)
 args:
 import (builtins.fetchTarball {

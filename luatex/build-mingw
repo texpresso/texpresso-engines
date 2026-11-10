@@ -3,10 +3,10 @@
 # LUATEX_DIR/build-windows64, with the compile database of the units of
 # the compartment for build-retcon MINGW=1 (build-windows64/
 # compile_commands.json: for each unit of the native database,
-# build/compile_commands.json, made first by tools/luatex/import, its last
+# build/compile_commands.json, made first by luatex/import, its last
 # compile by the cross compiler, mingw-compile-db.py).
 #
-#   tools/luatex/build-mingw LUATEX_DIR
+#   luatex/build-mingw LUATEX_DIR
 #
 # With x86_64-w64-mingw32-gcc, gcc for the tools of the build, and bear.
 # - CC/CXX: a nix-shell exports CC=gcc, which configure would take for the
@@ -22,7 +22,7 @@ set -e
 if [ $# -ne 1 ]; then sed -n '2,19s/^# \{0,1\}//p' "$0"; exit 2; fi
 T=$(cd "$(dirname "$0")" && pwd)
 cd "$1"
-[ -f build/compile_commands.json ] || { echo "$1: no build/compile_commands.json (tools/luatex/import)"; exit 1; }
+[ -f build/compile_commands.json ] || { echo "$1: no build/compile_commands.json (luatex/import)"; exit 1; }
 export CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32-g++ AR=x86_64-w64-mingw32-ar BUILDCC=gcc BUILDCXX=g++
 db=compile_commands-windows64.json
 rm -f "$db"

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Remove the tags of the nodes from an XDV file (operation 250, written by
-tools/xetex-input-clock.patch with INPUT_CLOCK_NODES), for another reader:
+xetex/patches/input-clock.patch with INPUT_CLOCK_NODES), for another reader:
 the pointers that the bytes removed shift are recomputed (the previous bop
 of each bop, the last bop in post, post in post_post).
 

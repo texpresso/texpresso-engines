@@ -1,6 +1,6 @@
 # Tags of TeXpresso's XeTeX compartment (boundary -tags, lib/trail/tag.ml): the
 # place in the input of each token, its input clock (as set by
-# tools/xetex-input-clock.patch)
+# xetex/patches/input-clock.patch)
 
 # The place of the last token read, by get_next
 ambient cur_tag

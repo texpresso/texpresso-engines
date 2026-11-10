@@ -1,6 +1,6 @@
 # The XDV mode of LuaTeX
 
-`tools/luatex/luatex-xdv.patch` (applied by `build-retcon` with `CLOCK=1`
+`luatex/luatex-xdv.patch` (applied by `build-retcon` with `CLOCK=1`
 or `TAGS=1`, after `luatex-input-clock.patch`) adds
 `--output-format=xdv`: LuaTeX in its PDF mode, whose output is written as
 DVI with the specials of dvipdfmx. The documents see the PDF mode
@@ -90,15 +90,15 @@ the backend differs, a new entry in LuaTeX's table of backends.
 - **The I/O of outside libraries.** In commode's build, files are the
   handles of retcon's restorable I/O. libpng and pplib, outside the
   compartment, would read them with libc's `fread`, or open the file by its
-  name. Aliased in `tools/luatex/luatex.trail`, with shims in
-  `tools/luatex/kpse-io.c`:
+  name. Aliased in `luatex/luatex.trail`, with shims in
+  `luatex/kpse-io.c`:
   - `png_init_io` → `kpse_io_png_init_io`: a read function on the handle;
   - `ppdoc_load` → `kpse_io_ppdoc_load`: the file read through the handles
     into a buffer, given to `ppdoc_mem` (which frees it).
 
   The driver of texpresso.app has the same shims in `engine/src/lio.c`
   (with the aliases `retcon_io_fseeko64`, `retcon_io_ftello64`).
-- **The format** (`tools/luatex/xdv-pgf.tex`, put in the format just
+- **The format** (`luatex/xdv-pgf.tex`, put in the format just
   before `\dump`): pgf's resources (ExtGState, Pattern, ColorSpace) in the
   page resources, inline, instead of three objects reserved at the first
   use and filled at the end of the document (`\pgfutil@everybye`), so that
@@ -137,7 +137,7 @@ the backend differs, a new entry in LuaTeX's table of backends.
 
 ## 4. Checks
 
-- `tools/luatex/check` with `OUTPUT=xdv`: the walks of the documents in
+- `luatex/check` with `OUTPUT=xdv`: the walks of the documents in
   this mode, and `docs/images.tex` (PNG, JPEG, PDF, clipped, rotated,
   TikZ transparency on two pages).
 - Outside commode: documents typeset in the PDF mode and in this mode

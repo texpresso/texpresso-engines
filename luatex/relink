@@ -1,10 +1,11 @@
 #!/bin/sh
 # Compile the runtime, the walk driver and the shims of a compartment made by
-# build-retcon, and link it: tools/luatex/relink LUATEX_DIR OUT_DIR
+# build-retcon, and link it: luatex/relink LUATEX_DIR OUT_DIR
 # (with the TRAIL_CFLAGS, the WASM and the TAGS of the build: TAGS=1 adds the
 # runtime of the tags)
 set -e
-T=$(cd "$(dirname "$0")" && pwd); C=$(cd "$T/../.." && pwd)
+T=$(cd "$(dirname "$0")" && pwd); E=$(cd "$T/.." && pwd)
+. "$E/tools/commode.sh"
 B=$(cd "$1" && pwd)/build${MINGW:+-windows64}; K=$2
 if [ -n "${WASM:-}" ]; then
   WASM=$(cd "$WASM" && pwd); cc=emcc
@@ -26,9 +27,9 @@ W=$B/texk/web2c
 if [ -n "${LIB:-}" ]; then
   [ -n "${TAGS:-}" ] || { echo "LIB needs TAGS=1"; exit 2; }
   lib=$LIB; mkdir -p "$lib/include"
-  for r in retcon_trail retcon_tag; do $cc -std=gnu11 -O2 -g $TRAIL_CFLAGS -c "$C/runtime/$r.c" -o "$K/$r.o"; done
+  for r in retcon_trail retcon_tag; do $cc -std=gnu11 -O2 -g $TRAIL_CFLAGS -c "$COMMODE_RUNTIME/$r.c" -o "$K/$r.o"; done
   # the interface: the runtime's (retcon_trail.h), the main, the clock
-  api=$(grep -o 'retcon_trail_[a-z_]*' "$C/runtime/retcon_trail.h" | sort -u | paste -sd'|')
+  api=$(grep -o 'retcon_trail_[a-z_]*' "$COMMODE_RUNTIME/retcon_trail.h" | sort -u | paste -sd'|')
   exports="^(luatex_main|retcon_trail_exit|$api|input_clock(_[a-z_]*)?|cur_tag|cur_ctx)\$"
 
   if [ -n "${WASM:-}" ]; then
@@ -49,17 +50,17 @@ if [ -n "${LIB:-}" ]; then
   mkdir -p "$lib/include/kpathsea"
   kb=$B; [ -z "${WASM:-}" ] || kb=$WASM/build
   cp "$B"/../source/texk/kpathsea/*.h "$kb"/texk/kpathsea/*.h "$lib/include/kpathsea/"
-  cp "$K/compartment.h" "$C/runtime/retcon_trail.h" "$C/runtime/retcon_io.h" "$T/retcon_clock.h" "$lib/include/"
+  cp "$K/compartment.h" "$COMMODE_RUNTIME/retcon_trail.h" "$COMMODE_RUNTIME/retcon_io.h" "$T/retcon_clock.h" "$lib/include/"
   echo "Compartment library: $lib ($(wc -l < "$lib/exports.txt") symbols exported)"
   exit 0
 fi
-for r in retcon_trail retcon_io ${TAGS:+retcon_tag}; do $cc -std=gnu11 -O2 -g $TRAIL_CFLAGS -c "$C/runtime/$r.c" -o "$K/$r.o"; done
-$cc -std=gnu11 -O2 -Wall $TRAIL_CFLAGS -I "$C/runtime" -c "$T/walk.c" -o "$K/walk.o"
-$cc -std=gnu11 -O2 -Wall -I "$C/runtime" -c "$T/kpse-io.c" -o "$K/kpse-io.o"
+for r in retcon_trail retcon_io ${TAGS:+retcon_tag}; do $cc -std=gnu11 -O2 -g $TRAIL_CFLAGS -c "$COMMODE_RUNTIME/$r.c" -o "$K/$r.o"; done
+$cc -std=gnu11 -O2 -Wall $TRAIL_CFLAGS -I "$COMMODE_RUNTIME" -c "$T/walk.c" -o "$K/walk.o"
+$cc -std=gnu11 -O2 -Wall -I "$COMMODE_RUNTIME" -c "$T/kpse-io.c" -o "$K/kpse-io.o"
 W=$B/texk/web2c
 if [ -n "${WASM:-}" ]; then
   # the runtime is the allocator of the program; node runs it
-  wasm=$C/tools/wasm; out=$WASM; . "$wasm/flags.sh"
+  wasm=$E/tools/wasm; out=$WASM; . "$wasm/flags.sh"
   em++ -o "$K/luatex.js" "$K"/obj/*.o "$K/prims.o" "$K/entries.o" \
     "$K/retcon_trail.o" "$K/retcon_io.o" $tag "$K/walk.o" "$K/kpse-io.o" \
     "$WASM"/lib/libzzip.a "$WASM"/lib/libpng.a "$WASM"/lib/libpplib.a "$WASM"/lib/libz.a \

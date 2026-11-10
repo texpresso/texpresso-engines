@@ -7,7 +7,7 @@
 # the other objects of the reference build, and compare typeset outputs
 # with the reference engine.
 #
-# The driver (tools/xetex-driver, the driver of forked processes TeXpresso
+# The driver (xetex/check/driver, the driver of forked processes TeXpresso
 # had) is compiled from copies, changed to reach the
 # compartment only through its interface, compartment.h: main.c includes it instead
 # of the engine headers and calls the setters, texpresso_protocol.c
@@ -30,10 +30,10 @@
 # blocks of the compartment are written at each step of the first run and at
 # the mismatches (PREFIX.first.STEP, PREFIX.walk.STEP); with RETCON_STATS
 # set, the statistics of the runtime before the end.
-# The annotations are tools/texpresso-xetex.trail, or TRAIL_ANNOTATIONS.
+# The annotations are xetex/xetex.trail, or TRAIL_ANNOTATIONS.
 #
 # The engine is patched first, by the patches of ENGINE_PATCH, in order:
-# tools/xetex-input-clock.patch by default (empty for none). ENGINE_DEFINES
+# xetex/patches/input-clock.patch by default (empty for none). ENGINE_DEFINES
 # (NAME=VALUE...) are defined for the preprocessing of the engine, like
 # INPUT_CLOCK_CALLS=0 (no stack of the macro calls). TRAIL_CFLAGS are
 # given to the compilation of the compartment and of the runtime, like
@@ -48,53 +48,57 @@
 # With MINGW=DIR (and LIB=...), the compartment is built for Windows with
 # MinGW-w64 (commode -target x86_64-mingw, x86_64-w64-mingw32-gcc and its
 # binutils), DIR being the objects of the engine built for it as in
-# TEXPRESSO_DIR/build (dpx, layout, engine); the libraries are found by
+# xetex/build-reference with HOST=x86_64-w64-mingw32 (dpx, layout, engine);
+# the libraries are found by
 # pkg-config, with the PKG_CONFIG_PATH of the caller.
 #
 # With TAGS=1 (and TRAIL=1), the compartment carries tags (lib/trail/tag.ml),
-# annotated by tools/texpresso-xetex.tags or TAG_ANNOTATIONS: the place in
+# annotated by xetex/xetex.tags or TAG_ANNOTATIONS: the place in
 # the input of each token; with TAG_CHECK=1, hashes of the values, checked
 # at each read (the counts are printed at the end of the runs).
 #
 # With GENERATE=DIR (and TRAIL=1 TAGS=1), only the code generated, written
-# to DIR as TeXpresso has it (src/engines/xetex/generated/TARGET: src/*.c,
+# to DIR (src/*.c,
 # prims.c, prims.h, entries.c, compartment.h, tectonic_bridge_core.h), without
-# a reference engine, nor any check: for make regenerate of TeXpresso.
+# a reference engine, nor any check: for the Makefile (tools/regenerate).
 #
 # With LIB=DIR (and TRAIL=1 TAGS=1), the compartment is written as a library
 # for the in-process engine of TeXpresso instead (see below), and nothing
-# is checked: tools/check-texpresso-retcon TEXPRESSO_DIR WORK_DIR x.
+# is checked: xetex/build-retcon WORK_DIR x.
 # With PRUNE=1, the units have only the declarations their definitions need
 # (boundary -prune): without the rest of the headers.
 # With WASM=... too, the library is an archive for Emscripten, with the
 # link flags of the program in DIR/libs (as for the web app of TeXpresso).
 #
-#   tools/check-texpresso-retcon TEXPRESSO_DIR WORK_DIR DOC...
+#   xetex/build-retcon WORK_DIR DOC...
+#
+# commode is found as tools/commode.sh says (COMMODE_PREFIX).
 #
 # The reference engine is built in WORK_DIR/reference by
-# tools/build-xetex-reference (or REF=DIR, one built before). The report, the
+# xetex/build-reference (or REF=DIR, one built before). The report, the
 # header of the primitives and their default implementation, and the
 # interface of the compartment are written to WORK_DIR/compartment.
 
 set -e
 
-if [ $# -lt 3 ]; then
-  sed -n '2,60s/^# \{0,1\}//p' "$0"; exit 2
+if [ $# -lt 2 ]; then
+  sed -n '2,62s/^# \{0,1\}//p' "$0"; exit 2
 fi
 
-tools=$(cd "$(dirname "$0")" && pwd)
-texpresso=$(cd "$1" && pwd)
-mkdir -p "$2"; work=$(cd "$2" && pwd)
-shift 2
+here=$(cd "$(dirname "$0")" && pwd)
+tools=$here/../tools
+. "$tools/commode.sh"
+mkdir -p "$1"; work=$(cd "$1" && pwd)
+shift 1
 
-boundary=${BOUNDARY:-$tools/../_build/default/bin/boundary_main.exe}
-src=$texpresso/src/engines/xetex/source
-driver=$tools/xetex-driver
-# the headers of TeXpresso the engine and the driver include
-txp="-I $texpresso/src/common -I $texpresso/src/system -I $texpresso/src/providers"
+boundary=$BOUNDARY
+src=$here/source
+driver=$here/check/driver
+# the headers of TeXpresso the driver includes (xetex/check/support)
+txp="-I $here/check/support"
 ref=${REF:-$work/reference}
 if [ -z "${GENERATE:-}" ] && [ -z "${MINGW:-}" ] && [ -z "${WASM:-}" ] && [ ! -x "$ref/texpresso-xetex" ]; then
-  "$tools/build-xetex-reference" "$texpresso" "$ref"
+  "$here/build-reference" "$ref"
 fi
 k=$work/compartment
 rm -rf "$k"; mkdir -p "$k/src" "$k/obj" "$k/main"
@@ -113,7 +117,7 @@ for f in "$driver"/*.c; do
 done
 trail_flags=
 if [ "${TRAIL:-0}" = 1 ]; then
-  annotations=${TRAIL_ANNOTATIONS:-$tools/texpresso-xetex.trail}
+  annotations=${TRAIL_ANNOTATIONS:-$here/xetex.trail}
   if [ -n "${WASM:-}" ]; then
     # the functions of ICU are named with its version: that of Emscripten's
     icu=$(sed -n 's/^#define U_ICU_VERSION_SUFFIX //p' "$(em-config CACHE)/sysroot/include/unicode/uvernum.h" | tr -d '\r')
@@ -123,7 +127,7 @@ if [ "${TRAIL:-0}" = 1 ]; then
   trail_flags="-trail $k/entries.c -resume main_control:big_switch -poll main_control -poll get_next -io
     -annotations $annotations"
   if [ "${TAGS:-0}" = 1 ]; then
-    trail_flags="$trail_flags -tags ${TAG_ANNOTATIONS:-$tools/texpresso-xetex.tags}"
+    trail_flags="$trail_flags -tags ${TAG_ANNOTATIONS:-$here/xetex.tags}"
     [ "${TAG_CHECK:-0}" = 1 ] && trail_flags="$trail_flags -tag-check"
   fi
   sed -i 's/tt_run_engine("texpresso.fmt", primary_document, build_date)/random_walk("texpresso.fmt", primary_document, build_date)/' \
@@ -298,16 +302,16 @@ ld=${host:+$host-}ld objcopy=${host:+$host-}objcopy
 echo "Analyzing the compartment (report: $k/report.txt)"
 # Without __GNUC__, graphite2 leaves this macro undefined
 # the engine, with the patches of ENGINE_PATCH applied in order
-# (tools/xetex-input-clock.patch; empty for none), in a copy of src/engine
+# (xetex/patches/input-clock.patch; empty for none), in a copy of source/engine
 e=$k/engine-src; mkdir -p "$e"
 for d in include layout dpx; do ln -s "$src/$d" "$e/$d"; done
 ln -s "$driver" "$e/main"
 cp -r "$src/engine" "$e/engine"
-patch=${ENGINE_PATCH-$tools/xetex-input-clock.patch}
+patch=${ENGINE_PATCH-$here/patches/input-clock.patch}
 for p in $patch; do patch -s -d "$e/engine" -p2 < "$p"; done
 defines=; for d in ${ENGINE_DEFINES:-}; do defines="$defines -D $d"; done
 # the queries of the input clock, called only by a driver
-also=; case "$patch" in *xetex-input-clock.patch*)
+also=; case "$patch" in *input-clock.patch*)
   also=; for f in cs_lookup cs_place cs_next cs_name cs_text catcode; do
     also="$also -also-entry input_clock_$f"; done;; esac
 ( cd "$e" && "$boundary" $system -D '_gr2_tag_fn(a)=' $defines \
@@ -342,16 +346,16 @@ if [ "${TRAIL:-0}" = 1 ]; then
     -c "$k/entries.c" -o "$k/obj/entries.o"
   tag_runtime=; [ "${TAGS:-0}" = 1 ] && tag_runtime=retcon_tag
   for r in retcon_trail retcon_io $tag_runtime; do
-    $cc -std=gnu11 -O2 -Wall $TRAIL_CFLAGS -c "$tools/../runtime/$r.c" -o "$k/$r.o"
+    $cc -std=gnu11 -O2 -Wall $TRAIL_CFLAGS -c "$COMMODE_RUNTIME/$r.c" -o "$k/$r.o"
     runtime="$runtime $k/$r.o"
   done
 fi
 # the copied tectonic_bridge_core.h comes first
-driver_includes="-I $k/main -I $k -I $tools/../runtime -I $driver -I $src/include -I $src/layout
+driver_includes="-I $k/main -I $k -I $COMMODE_RUNTIME -I $driver -I $src/include -I $src/layout
   -I $src/dpx $txp $includes"
 if [ "${TRAIL:-0}" = 1 ] && [ -z "${MINGW:-}" ]; then
   # the I/O of the driver goes through the runtime
-  "$tools/../_build/default/bin/commode.exe" $system -io $driver_includes \
+  "$COMMODE" $system -io $driver_includes \
     "$k/main/main.c" -o "$k/main/main-io.c" 2>> "$k/warnings.txt"
   mv "$k/main/main-io.c" "$k/main/main.c"
 fi
@@ -421,11 +425,11 @@ if [ -n "${LIB:-}" ]; then
     $objcopy --keep-global-symbols="$keep" "$lib/compartment-all.o" "$lib/texpresso-retcon.o"
     rm "$lib/compartment-all.o"
   fi
-  cp "$k/compartment.h" "$k/main/tectonic_bridge_core.h" "$tools/../runtime/retcon_trail.h" \
-    "$tools/../runtime/retcon_io.h" "$src/include/tectonic_bridge_core_generated.h" \
+  cp "$k/compartment.h" "$k/main/tectonic_bridge_core.h" "$COMMODE_RUNTIME/retcon_trail.h" \
+    "$COMMODE_RUNTIME/retcon_io.h" "$src/include/tectonic_bridge_core_generated.h" \
     "$src/include/tectonic_bridge_flate.h" "$lib/include/"
   cat > "$lib/include/retcon_clock.h" <<'EOF2'
-/* The input clock of the compartment (tools/xetex-input-clock.patch), read by
+/* The input clock of the compartment (xetex/patches/input-clock.patch), read by
    the outside between the compartment calls */
 #ifndef RETCON_CLOCK_H
 #define RETCON_CLOCK_H
@@ -501,4 +505,4 @@ fi
 
 # the outputs compared without the tags of the nodes (operation 250)
 XDV_COMPARE=${XDV_COMPARE-"$tools/xdv-strip-tags -same"} \
-exec "$tools/compare-xetex" "$ref/texpresso-xetex" "$k/texpresso-xetex" "$work" "$@"
+exec "$here/compare" "$ref/texpresso-xetex" "$k/texpresso-xetex" "$work" "$@"

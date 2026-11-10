@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check a trace of the input clock of XeTeX (tools/xetex-input-clock-trace.patch,
+"""Check a trace of the input clock of XeTeX (xetex/patches/input-clock-trace.patch,
 written to INPUT_CLOCK_TRACE): each tag of a token read from a file, resolved
 with the log of the clock alone (as a client would), must give the character
 of the buffer it was read from, decoded from the file: a tag is the
@@ -8,7 +8,7 @@ the end-of-line character is after the last character of the line. The
 parents of the log make a stack of files: one parent for all the entries
 of a file, and climbing them reaches the main file.
 
-  tools/input-clock-check TRACE DIR...
+  xetex/input-clock-check TRACE DIR...
 
 The files are looked for in the DIRs, then with kpsewhich. Prints the counts;
 exits 1 on a mismatch."""
