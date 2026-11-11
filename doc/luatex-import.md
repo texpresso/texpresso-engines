@@ -57,7 +57,15 @@ the compartment:
    gives back the collector of 5.3). With 5.3's incremental collector,
    garbage waits for the end of a cycle, two to four per document, and is
    kept by every checkpoint taken meanwhile; the minor collections free
-   it while it is young. Lua 5.3's test suite gives the same results in
+   it while it is young. `lua_gcyoung` is one minor collection, for the
+   driver just before each checkpoint (the trick of Tardis, Barr and
+   Marron, OOPSLA 2014: a snapshot when the young generation is empty).
+   The garbage made since the last checkpoint dies before the next one
+   keeps it, and the collection's own stores are few to log, as it
+   touches only the young objects and the old ones they were stored in.
+   It calls no finalizer (those to call wait for the next step of the
+   collector), so that no Lua error is raised outside of a protected call.
+   Lua 5.3's test suite gives the same results in
    both modes but for its assumptions on the incremental mode (`gc.lua`)
    and the identity of closures (`closure.lua`: 5.3 caches them, not in
    the generational mode, as 5.4 does not).

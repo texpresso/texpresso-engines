@@ -1,8 +1,9 @@
 Lua 5.3 with the garbage collector of Lua 5.4 (its generational mode, the
-default): see the header of lgc.c. Applied after lua53.patch.
+default): see the header of lgc.c; lua_gcyoung, a minor collection for a
+driver before each checkpoint. Applied after lua53.patch.
 
 diff --git a/lua53/lapi.c b/lua53/lapi.c
-index 8737699..8de66a2 100644
+index 8737699..20eb580 100644
 --- a/lua53/lapi.c
 +++ b/lua53/lapi.c
 @@ -1081,6 +1081,8 @@ LUA_API int lua_gc (lua_State *L, int what, int data) {
@@ -31,7 +32,26 @@ index 8737699..8de66a2 100644
      default: res = -1;  /* invalid option */
    }
    lua_unlock(L);
-@@ -1293,6 +1305,8 @@ LUA_API void lua_upvaluejoin (lua_State *L, int fidx1, int n1,
+@@ -1105,6 +1117,18 @@ LUA_API int lua_gc (lua_State *L, int what, int data) {
+ }
+ 
+ 
++/*
++** A minor collection in generational mode (nothing in incremental mode),
++** whose finalizers run at the next step of the collector: it may be done
++** outside of a protected call (luaC_youngstep)
++*/
++LUA_API void lua_gcyoung (lua_State *L) {
++  lua_lock(L);
++  luaC_youngstep(L);
++  lua_unlock(L);
++}
++
++
+ 
+ /*
+ ** miscellaneous functions
+@@ -1293,6 +1317,8 @@ LUA_API void lua_upvaluejoin (lua_State *L, int fidx1, int n1,
    *up1 = *up2;
    (*up1)->refcount++;
    if (upisopen(*up1)) (*up1)->u.open.touched = 1;
@@ -105,7 +125,7 @@ index c916e98..2db4395 100644
      struct {  /* (when open) */
        UpVal *next;  /* linked list */
 diff --git a/lua53/lgc.c b/lua53/lgc.c
-index db4df82..4de12f0 100644
+index db4df82..c6f6222 100644
 --- a/lua53/lgc.c
 +++ b/lua53/lgc.c
 @@ -2,6 +2,18 @@
@@ -952,7 +972,7 @@ index db4df82..4de12f0 100644
    l_mem estimate = g->GCestimate / PAUSEADJ;  /* adjust 'estimate' */
    lua_assert(estimate > 0);
    threshold = (g->gcpause < MAX_LMEM / estimate)  /* overflow? */
-@@ -949,9 +1076,564 @@ static void setpause (global_State *g) {
+@@ -949,9 +1076,576 @@ static void setpause (global_State *g) {
  }
  
  
@@ -1501,6 +1521,18 @@ index db4df82..4de12f0 100644
 +  lua_assert(isdecGCmodegen(g));
 +}
 +
++/*
++** In generational mode, a step without the calls of the finalizers (the
++** objects to finalize wait for the next step, which calls them): for a
++** host that snapshots the state, a collection of the garbage made since
++** the last snapshot, before it is part of the next one (lua_gcyoung).
++*/
++void luaC_youngstep (lua_State *L) {
++  global_State *g = G(L);
++  if (g->gcrunning && isdecGCmodegen(g))
++    genstep(L, g);
++}
++
 +/* }====================================================== */
 +
 +
@@ -1518,7 +1550,7 @@ index db4df82..4de12f0 100644
  ** inside the list (instead of to the header), so that the real sweep do
  ** not need to skip objects created between "now" and the start of the
  ** real sweep.
-@@ -960,38 +1642,57 @@ static void entersweep (lua_State *L) {
+@@ -960,38 +1654,57 @@ static void entersweep (lua_State *L) {
    global_State *g = G(L);
    g->gcstate = GCSswpallgc;
    lua_assert(g->sweepgc == NULL);
@@ -1586,7 +1618,7 @@ index db4df82..4de12f0 100644
    /* remark occasional upvalues of (maybe) dead threads */
    remarkupvals(g);
    propagateall(g);  /* propagate changes */
-@@ -1002,8 +1703,8 @@ static l_mem atomic (lua_State *L) {
+@@ -1002,8 +1715,8 @@ static l_mem atomic (lua_State *L) {
    convergeephemerons(g);
    /* at this point, all strongly accessible objects are marked. */
    /* Clear values from weak tables, before checking finalizers */
@@ -1597,7 +1629,7 @@ index db4df82..4de12f0 100644
    origweak = g->weak; origall = g->allweak;
    work += g->GCmemtrav;  /* stop counting (objects being finalized) */
    separatetobefnz(g, 0);  /* separate objects to be finalized */
-@@ -1014,13 +1715,14 @@ static l_mem atomic (lua_State *L) {
+@@ -1014,13 +1727,14 @@ static l_mem atomic (lua_State *L) {
    convergeephemerons(g);
    /* at this point, all resurrected objects are marked. */
    /* remove dead objects from weak tables */
@@ -1616,7 +1648,7 @@ index db4df82..4de12f0 100644
    work += g->GCmemtrav;  /* complete counting */
    return work;  /* estimate of memory marked by 'atomic' */
  }
-@@ -1044,56 +1746,68 @@ static lu_mem sweepstep (lua_State *L, global_State *g,
+@@ -1044,56 +1758,68 @@ static lu_mem sweepstep (lua_State *L, global_State *g,
  
  static lu_mem singlestep (lua_State *L) {
    global_State *g = G(L);
@@ -1703,7 +1735,7 @@ index db4df82..4de12f0 100644
  }
  
  
-@@ -1124,15 +1838,10 @@ static l_mem getdebt (global_State *g) {
+@@ -1124,15 +1850,10 @@ static l_mem getdebt (global_State *g) {
  }
  
  /*
@@ -1721,7 +1753,7 @@ index db4df82..4de12f0 100644
    do {  /* repeat until pause or enough "credit" (negative debt) */
      lu_mem work = singlestep(L);  /* perform one single step */
      debt -= work;
-@@ -1148,32 +1857,63 @@ void luaC_step (lua_State *L) {
+@@ -1148,32 +1869,63 @@ void luaC_step (lua_State *L) {
  
  
  /*
@@ -1797,7 +1829,7 @@ index db4df82..4de12f0 100644
  
  
 diff --git a/lua53/lgc.h b/lua53/lgc.h
-index 425cd7c..8c33c1f 100644
+index 425cd7c..69bb925 100644
 --- a/lua53/lgc.h
 +++ b/lua53/lgc.h
 @@ -22,6 +22,10 @@
@@ -1908,11 +1940,12 @@ index 425cd7c..8c33c1f 100644
  /*
  ** Does one step of collection when debt becomes positive. 'pre'/'pos'
  ** allows some adjustments to be done only when needed. macro
-@@ -142,6 +185,7 @@ LUAI_FUNC void luaC_barrierback_ (lua_State *L, Table *o);
+@@ -142,6 +185,8 @@ LUAI_FUNC void luaC_barrierback_ (lua_State *L, Table *o);
  LUAI_FUNC void luaC_upvalbarrier_ (lua_State *L, UpVal *uv);
  LUAI_FUNC void luaC_checkfinalizer (lua_State *L, GCObject *o, Table *mt);
  LUAI_FUNC void luaC_upvdeccount (lua_State *L, UpVal *uv);
 +LUAI_FUNC void luaC_changemode (lua_State *L, int newmode);
++LUAI_FUNC void luaC_youngstep (lua_State *L);
  
  
  #endif
@@ -2027,10 +2060,10 @@ index 8be6597..d4def5d 100644
    unsigned int gcfinnum;  /* number of finalizers to call in each GC step */
    int gcpause;  /* size of pause between successive GCs */
 diff --git a/lua53/lua.h b/lua53/lua.h
-index 9394c5e..8ac07a8 100644
+index 9394c5e..594f305 100644
 --- a/lua53/lua.h
 +++ b/lua53/lua.h
-@@ -307,6 +307,8 @@ LUA_API int (lua_isyieldable) (lua_State *L);
+@@ -307,8 +307,12 @@ LUA_API int (lua_isyieldable) (lua_State *L);
  #define LUA_GCSETPAUSE		6
  #define LUA_GCSETSTEPMUL	7
  #define LUA_GCISRUNNING		9
@@ -2038,7 +2071,11 @@ index 9394c5e..8ac07a8 100644
 +#define LUA_GCINC		11
  
  LUA_API int (lua_gc) (lua_State *L, int what, int data);
++/* (TeXpresso: a minor collection, without the calls of the finalizers) */
++LUA_API void (lua_gcyoung) (lua_State *L);
  
+ 
+ /*
 diff --git a/lua53/lvm.c b/lua53/lvm.c
 index 9ee284b..82801d9 100644
 --- a/lua53/lvm.c

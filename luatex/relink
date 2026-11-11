@@ -28,9 +28,11 @@ if [ -n "${LIB:-}" ]; then
   [ -n "${TAGS:-}" ] || { echo "LIB needs TAGS=1"; exit 2; }
   lib=$LIB; mkdir -p "$lib/include"
   for r in retcon_trail retcon_tag; do $cc -std=gnu11 -O2 -g $TRAIL_CFLAGS -c "$COMMODE_RUNTIME/$r.c" -o "$K/$r.o"; done
-  # the interface: the runtime's (retcon_trail.h), the main, the clock
+  # the interface: the runtime's (retcon_trail.h), the main, the clock, and
+  # the minor collection of Lua before the checkpoints (Luas, lua_gcyoung:
+  # lua53-gengc.patch)
   api=$(grep -o 'retcon_trail_[a-z_]*' "$COMMODE_RUNTIME/retcon_trail.h" | sort -u | paste -sd'|')
-  exports="^(luatex_main|retcon_trail_exit|$api|input_clock(_[a-z_]*)?|cur_tag|cur_ctx)\$"
+  exports="^(luatex_main|retcon_trail_exit|$api|input_clock(_[a-z_]*)?|cur_tag|cur_ctx|Luas|lua_gcyoung)\$"
 
   if [ -n "${WASM:-}" ]; then
     rm -f "$lib/luatex-retcon.a"

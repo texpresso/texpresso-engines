@@ -12,7 +12,8 @@
 # The patched sources are made in OUT_DIR/patched:
 # - lua53-gengc.patch, after lua53.patch: the collector of Lua 5.4, in
 #   its generational mode by default (a minor collection frees the young
-#   garbage before the checkpoints keep it);
+#   garbage before the checkpoints keep it), and lua_gcyoung, the minor
+#   collection a driver does before each checkpoint;
 # - lua53.patch: the state of the Lua threads (lua_State, CallInfo, the
 #   stacks) in volatile blocks, whose stores are not logged, and TValues
 #   copied without their padding;
