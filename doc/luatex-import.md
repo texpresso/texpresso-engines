@@ -50,7 +50,17 @@ the compartment:
    `lua53.patch` (the state of the Lua threads in volatile blocks, TValues
    copied without their padding) and `luatexdir.patch` (the `big_switch`
    label of `main_control` for `-resume`, an empty `ffi` library since
-   luaffi is dropped for wasm, LPeg's capture array zeroed).
+   luaffi is dropped for wasm, LPeg's capture array zeroed). And, for the
+   memory rather than the correctness, `lua53-gengc.patch`, after
+   `lua53.patch`: the collector of Lua 5.4 on the objects of Lua 5.3, in
+   its generational mode by default (`collectgarbage("incremental")`
+   gives back the collector of 5.3). With 5.3's incremental collector,
+   garbage waits for the end of a cycle, two to four per document, and is
+   kept by every checkpoint taken meanwhile; the minor collections free
+   it while it is young. Lua 5.3's test suite gives the same results in
+   both modes but for its assumptions on the incremental mode (`gc.lua`)
+   and the identity of closures (`closure.lua`: 5.3 caches them, not in
+   the generational mode, as 5.4 does not).
 2. **Instrumentation for an editor**: the input clock and the tags in the
    output, `luatex-input-clock.patch` with the annotations of
    `luatex.tags` (doc/luatex-clock.md; XeTeX has
@@ -125,7 +135,7 @@ anything else.
 
 ### patches
 
-Applies `lua53.patch` and `luatexdir.patch`, verbosely, to a copy of their
+Applies `lua53.patch`, `lua53-gengc.patch` and `luatexdir.patch`, verbosely, to a copy of their
 files in `OUT_DIR/native/patched` (`build-retcon` with `PATCH_ONLY=1`),
 then `luatex-input-clock.patch` to a copy of the whole of `luatexdir`
 with the files of `luatexdir.patch` (`patched/luatexdir`; not with
@@ -148,7 +158,9 @@ for `luatexdir.patch`:
     diff -u a b > COMMODE/luatex/luatexdir.patch   # (diff exits 1)
 
 and for `lua53.patch`, `a/lua53` from `$S/libs/lua53/lua53-src/src` and
-`b/lua53` from `patched/lua53`, with `diff -ru`. Remove the `.rej` and
+`b/lua53` from `patched/lua53`, with `diff -ru`; for `lua53-gengc.patch`,
+`a/lua53` is that tree with `lua53.patch` applied (the patch keeps its
+header of three lines). Remove the `.rej` and
 `.orig` files first. The list of files copied is in `build-retcon`: a
 patch touching a new file needs it added there. For
 `luatex-input-clock.patch`, `a/luatexdir` is upstream's `luatexdir`

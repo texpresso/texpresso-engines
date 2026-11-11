@@ -26,7 +26,8 @@ files and reads its output.
     engine (`build-reference`, `compare`, `corpus/`, `input-clock-check`);
     `check/`: the driver the checks run, with what it needs of TeXpresso.
 - `luatex/`: LuaTeX 1.27, imported from TeX Live's sources (`import`).
-  - its patches (`luatexdir.patch`, `lua53.patch`, `luatex-input-clock.patch`,
+  - its patches (`luatexdir.patch`, `lua53.patch`, `lua53-gengc.patch`: the
+    collector of Lua 5.4 and its generational mode, `luatex-input-clock.patch`,
     `luatex-xdv.patch`: the PDF mode written as DVI), `luatex.trail`,
     `luatex.tags`;
   - `build-retcon` (generation and checks), `check`, `clock-check`, `docs/`;

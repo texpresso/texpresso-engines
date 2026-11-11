@@ -10,6 +10,9 @@
 # LUATEX_DIR is a LuaTeX source tree (1.27.11) with a build in
 # LUATEX_DIR/build and its compile_commands.json (bear -- ./build.sh).
 # The patched sources are made in OUT_DIR/patched:
+# - lua53-gengc.patch, after lua53.patch: the collector of Lua 5.4, in
+#   its generational mode by default (a minor collection frees the young
+#   garbage before the checkpoints keep it);
 # - lua53.patch: the state of the Lua threads (lua_State, CallInfo, the
 #   stacks) in volatile blocks, whose stores are not logged, and TValues
 #   copied without their padding;
@@ -74,7 +77,7 @@ clock_tree() {
 }
 if [ -n "${PATCH_ONLY:-}" ]; then
   rc=0
-  for p in lua53 luatexdir; do
+  for p in lua53 lua53-gengc luatexdir; do
     echo "== $p.patch"
     (cd "$K/patched" && patch -p1 --no-backup-if-mismatch < "$T/$p.patch") || rc=1
   done
@@ -87,7 +90,8 @@ if [ -n "${PATCH_ONLY:-}" ]; then
   fi
   exit $rc
 fi
-(cd "$K/patched" && patch -s -p1 < "$T/lua53.patch" && patch -s -p1 < "$T/luatexdir.patch")
+(cd "$K/patched" && patch -s -p1 < "$T/lua53.patch" && patch -s -p1 < "$T/lua53-gengc.patch" &&
+  patch -s -p1 < "$T/luatexdir.patch")
 tags=
 if [ -n "${CLOCK:-}" ]; then
   clock_tree

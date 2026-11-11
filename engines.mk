@@ -38,7 +38,7 @@ ENGINES_COMMODE := $(ENGINES_BOUNDARY) \
 XETEX_INPUTS := $(shell find $(ENGINES)xetex/source $(ENGINES)xetex/check/driver \
   $(ENGINES)xetex/check/support -type f) $(ENGINES)xetex/patches/input-clock.patch \
   $(ENGINES)xetex/xetex.trail $(ENGINES)xetex/xetex.tags $(ENGINES)xetex/build-retcon
-LUATEX_INPUTS := $(addprefix $(ENGINES)luatex/,luatexdir.patch lua53.patch luatex-input-clock.patch \
+LUATEX_INPUTS := $(addprefix $(ENGINES)luatex/,luatexdir.patch lua53.patch lua53-gengc.patch luatex-input-clock.patch \
   luatex-xdv.patch luatex.trail luatex.tags boundary-args.py build-retcon import build-mingw)
 
 ifneq ($(filter xetex,$(ENGINES_WANT)),)
