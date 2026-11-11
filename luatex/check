@@ -101,6 +101,10 @@ walk "hello 200/40" hello "dvi log stdout" RETCON_STEPS=200 RETCON_WALKS=40
 walk "long 2000/15" long "dvi log" RETCON_STEPS=2000 RETCON_WALKS=15
 walk "clock 100/30" clock "dvi log" RETCON_STEPS=100 RETCON_WALKS=30
 walk "big100 20000/20" big100 dvi RETCON_STEPS=20000 RETCON_WALKS=20
+# with a minor collection of Lua at each step (lua_gcyoung, as the app does
+# before its checkpoints): the outputs are those of the reference
+walk "hello 200/40 gcyoung" hello "dvi log stdout" RETCON_STEPS=200 RETCON_WALKS=40 RETCON_GCYOUNG=1
+walk "big100 20000/20 gcyoung" big100 dvi RETCON_STEPS=20000 RETCON_WALKS=20 RETCON_GCYOUNG=1
 [ "$OUT" != xdv ] || walk "images 300/30" images "dvi log" RETCON_STEPS=300 RETCON_WALKS=30
 
 # the first pass, summing the times of the steps (not the replays)

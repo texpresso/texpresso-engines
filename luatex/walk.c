@@ -9,7 +9,10 @@
    commit the files of this last run. The compartment's exit ends a step, by
    retcon_trail_exit; the driver then exits with its status.
    RETCON_KEEP=K: at most K live checkpoints, older ones dropped first (see
-   thin). */
+   thin). RETCON_GCYOUNG=1: a minor collection of Lua at the end of each
+   step, as the driver of the app does before its checkpoints
+   (lua_gcyoung, lua53-gengc.patch): at each step, so that the replays
+   collect where the first run did. */
 #define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,6 +29,10 @@
 #include "retcon_io.h"
 
 int luatex_main(int argc, char **argv);
+struct lua_State;
+extern struct lua_State *Luas;
+void lua_gcyoung(struct lua_State *L);
+static int gcyoung;
 size_t retcon_trail_logged(void);
 size_t retcon_trail_length(void);
 int main(int argc, char **argv);
@@ -124,6 +131,8 @@ __attribute__((noinline)) static int step(long at)
 {
   scrub();
   int r = luatex_main(argc_, argv_);
+  if (gcyoung && Luas && retcon_trail_is_suspended())
+    lua_gcyoung(Luas);
   if (hashing && at < total && retcon_io_hash() != file_hashes[at]) {
     fprintf(stderr, "walk: the files differ at step %ld\n", at);
     mismatches++;
@@ -220,6 +229,8 @@ int main(int argc, char **argv)
   long every = e ? atol(e) : 0;
   e = getenv("RETCON_KEEP");
   keep = e ? atoi(e) : 0;
+  e = getenv("RETCON_GCYOUNG");
+  gcyoung = e && atoi(e);
 
   struct timeval clock = { 1700000000, 0 };
   retcon_io_set_clock(&clock);
