@@ -280,7 +280,7 @@ if nodes:
     xdv = [os.path.join(d, base + '.xdv') for d in dirs
            if base and os.path.isfile(os.path.join(d, base + '.xdv'))]
     if xdv:
-        out = subprocess.run([os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), 'xdv-strip-tags'),
+        out = subprocess.run([os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), '..', 'tools', 'xdv-strip-tags'),
                               '-runs', xdv[0]], capture_output=True, text=True, check=True).stdout.splitlines()
         def runs(units):
             rs = []
