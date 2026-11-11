@@ -282,6 +282,9 @@ if nodes:
     if xdv:
         out = subprocess.run([os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), '..', 'tools', 'xdv-strip-tags'),
                               '-runs', xdv[0]], capture_output=True, text=True, check=True).stdout.splitlines()
+        # (the operations that open a run of tags for the characters of TFM
+        # fonts, context 0 and a run of length 0, are not native words)
+        out = [l for l in out if not re.fullmatch(r'0 \d+:0\s*', l)]
         def runs(units):
             rs = []
             for _, tag in units:
