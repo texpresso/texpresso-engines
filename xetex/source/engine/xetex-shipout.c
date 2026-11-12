@@ -34,6 +34,7 @@ static void dvi_native_font_def(internal_font_number f);
 static void movement(scaled_t w, eight_bits o);
 static void prune_movements(int32_t l);
 static void special_out(int32_t p);
+static void expand_write_tokens(int32_t p);
 static void write_out(int32_t p);
 static void pic_out(int32_t p);
 static void write_to_dvi(int32_t a, int32_t b);
@@ -1782,6 +1783,7 @@ out_what(int32_t p)
         break;
 
     case SPECIAL_NODE:
+    case LATESPECIAL_NODE:
         special_out(p);
         break;
 
@@ -2068,6 +2070,7 @@ special_out(int32_t p)
 {
     unsigned char /*max_selector */ old_setting;
     pool_pointer k;
+    int32_t h;
 
     if (cur_h != dvi_h) {
         movement(cur_h - dvi_h, RIGHT1);
@@ -2079,9 +2082,17 @@ special_out(int32_t p)
     }
     doing_special = true;
     old_setting = selector;
+    /* (\special shipout: its tokens expanded now) */
+    if (NODE_subtype(p) == LATESPECIAL_NODE) {
+        expand_write_tokens(p);
+        h = def_ref;
+    } else
+        h = mem[p + 1].b32.s1;
     selector = SELECTOR_NEW_STRING ;
-    show_token_list(mem[mem[p + 1].b32.s1].b32.s1, TEX_NULL, pool_size - pool_ptr);
+    show_token_list(mem[h].b32.s1, TEX_NULL, pool_size - pool_ptr);
     selector = old_setting;
+    if (NODE_subtype(p) == LATESPECIAL_NODE)
+        flush_list(def_ref);
 
     if (pool_ptr + 1 > pool_size)
         overflow("pool size", pool_size - init_pool_ptr);
@@ -2109,14 +2120,13 @@ special_out(int32_t p)
 }
 
 
+/* The tokens of the \write or \\special shipout node p expanded, at
+   link(def_ref) */
 static void
-write_out(int32_t p)
+expand_write_tokens(int32_t p)
 {
-    unsigned char old_setting; /* max_selector enum */
     int32_t old_mode;
-    small_number j;
     int32_t q, r;
-    int32_t d;
 
     q = get_avail();
     mem[q].b32.s0 = (RIGHT_BRACE_TOKEN + '}' );
@@ -2133,6 +2143,8 @@ write_out(int32_t p)
     cur_list.mode = 0;
     cur_cs = write_loc;
     q = scan_toks(false, true);
+    /* (before: \endwrite in mode 0 is fatal, see get_next) */
+    cur_list.mode = old_mode;
     get_token();
 
     if (cur_tok != CS_TOKEN_FLAG + END_WRITE) { /*1412:*/
@@ -2148,8 +2160,18 @@ write_out(int32_t p)
         } while (cur_tok != CS_TOKEN_FLAG + END_WRITE);
     }
 
-    cur_list.mode = old_mode;
     end_token_list();
+}
+
+
+static void
+write_out(int32_t p)
+{
+    unsigned char old_setting; /* max_selector enum */
+    small_number j;
+    int32_t d;
+
+    expand_write_tokens(p);
     old_setting = selector;
     j = mem[p + 1].b32.s0;
 

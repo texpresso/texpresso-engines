@@ -362,6 +362,9 @@ scaled_t last_kern;
 int32_t last_node_type;
 int32_t insert_penalties;
 bool output_active;
+/* is this an auspicious time for the output routine to end? (unbalanced-braces.ch
+   of web2c, from Knuth's tune-up of 2021) */
+bool output_can_end;
 
 uint16_t _xeq_level_array[EQTB_SIZE - INT_BASE + 1];
 
@@ -2611,9 +2614,11 @@ load_fmt_file(void)
 
     do {
         undump_things(mem[p], q + 2 - p);
-        p = q + mem[q].b32.s0;
-        if (p > lo_mem_max || (q >= mem[q + 1].b32.s1 && mem[q + 1].b32.s1 != rover))
+        /* (tested before the addition: tex.ch of web2c, 2023) */
+        if (mem[q].b32.s0 > lo_mem_max - q || mem[q + 1].b32.s1 > lo_mem_max ||
+            (q >= mem[q + 1].b32.s1 && mem[q + 1].b32.s1 != rover))
             goto bad_fmt;
+        p = q + mem[q].b32.s0;
         q = mem[q + 1].b32.s1;
     } while (q != rover);
 
@@ -2669,11 +2674,8 @@ load_fmt_file(void)
     if (hash_high > 0)
         undump_things(eqtb[EQTB_SIZE + 1], hash_high);
 
-    undump_int(x);
-    if (x < HASH_BASE || x > hash_top)
-        goto bad_fmt;
-    else
-        par_loc = x;
+    /* (any control sequence: \partokenname) */
+    undump_int(par_loc);
 
     par_token = CS_TOKEN_FLAG + par_loc;
 
@@ -3184,6 +3186,7 @@ initialize_more_variables(void)
         hyph_next = HYPH_PRIME;
 
     output_active = false;
+    output_can_end = false;
     insert_penalties = 0;
     ligature_present = false;
     cancel_boundary = false;
@@ -3347,6 +3350,7 @@ initialize_more_initex_variables(void)
     INTPAR(max_dead_cycles) = 25;
     INTPAR(escape_char) = '\\';
     INTPAR(end_line_char) = CARRIAGE_RETURN;
+    INTPAR(show_stream) = -1;
 
     for (k = 0; k <= NUMBER_USVS - 1; k++)
         DEL_CODE(k) = -1;

@@ -115,7 +115,10 @@
 #define INT_PAR__xetex_hyphenatable_length 80 /* = 0x50 */
 #define INT_PAR__synctex 81 /* = 0x51 */
 #define INT_PAR__pdfoutput 82 /* = 0x52 */
-#define INT_PARS 83 /* = 0x53 */
+#define INT_PAR__partoken_context 83 /* = 0x53 */
+#define INT_PAR__show_stream 84 /* = 0x54 */
+#define INT_PAR__ignore_primitive_error 85 /* = 0x55 */
+#define INT_PARS 86 /* = 0x56 */
 
 /* Offsets for the dimensional parameters. */
 
@@ -192,37 +195,39 @@
 #define ETEX_PENALTIES_PAR__display_widow_penalties 3 /* = 0x3 */
 #define NUM_ETEX_PENALTIES 4 /* = 0x4 */
 
-/* Offsets in the equivalents table. */
+/* Offsets in the equivalents table. Single-character control sequences
+   above U+FFFF are in the hash, as multiletter ones (UTF-16 in the string
+   pool): SINGLE_BASE has TOO_BIG_CHAR of them (XeTeX of TeX Live 2024). */
 
 #define ACTIVE_BASE 1 /* = 0x1 */
 #define SINGLE_BASE 1114113 /* = 0x110001 */
-#define NULL_CS 2228225 /* = 0x220001 */
-#define HASH_BASE 2228226 /* = 0x220002 */
-#define FROZEN_CONTROL_SEQUENCE 2243226 /* = 0x223a9a */
-#define PRIM_EQTB_BASE 2243238 /* = 0x223aa6 */
-#define FROZEN_NULL_FONT 2245338 /* = 0x2242da */
-#define UNDEFINED_CONTROL_SEQUENCE 2254339 /* = 0x226603 */
-#define GLUE_BASE 2254340 /* = 0x226604 */
-#define SKIP_BASE 2254359 /* = 0x226617 */
-#define MU_SKIP_BASE 2254615 /* = 0x226717 */
-#define LOCAL_BASE 2254871 /* = 0x226817 */
-#define TOKS_BASE 2254884 /* = 0x226824 */
-#define ETEX_PEN_BASE 2255140 /* = 0x226924 */
-#define BOX_BASE 2255144 /* = 0x226928 */
-#define CUR_FONT_LOC 2255400 /* = 0x226a28 */
-#define MATH_FONT_BASE 2255401 /* = 0x226a29 */
-#define CAT_CODE_BASE 2256169 /* = 0x226d29 */
-#define LC_CODE_BASE 3370281 /* = 0x336d29 */
-#define UC_CODE_BASE 4484393 /* = 0x446d29 */
-#define SF_CODE_BASE 5598505 /* = 0x556d29 */
-#define MATH_CODE_BASE 6712617 /* = 0x666d29 */
-#define INT_BASE 7826729 /* = 0x776d29 */
-#define COUNT_BASE 7826812 /* = 0x776d7c */
-#define DEL_CODE_BASE 7827068 /* = 0x776e7c */
-#define DIMEN_BASE 8941180 /* = 0x886e7c */
-#define SCALED_BASE 8941203 /* = 0x886e93 */
-#define EQTB_SIZE 8941458 /* = 0x886f92 */
-#define EQTB_TOP 9541458 /* = 0x919752 */
+#define NULL_CS 1179649 /* = 0x120001 */
+#define HASH_BASE 1179650 /* = 0x120002 */
+#define FROZEN_CONTROL_SEQUENCE 1194650 /* = 0x123a9a */
+#define PRIM_EQTB_BASE 1194662 /* = 0x123aa6 */
+#define FROZEN_NULL_FONT 1196762 /* = 0x1242da */
+#define UNDEFINED_CONTROL_SEQUENCE 1205763 /* = 0x126603 */
+#define GLUE_BASE 1205764 /* = 0x126604 */
+#define SKIP_BASE 1205783 /* = 0x126617 */
+#define MU_SKIP_BASE 1206039 /* = 0x126717 */
+#define LOCAL_BASE 1206295 /* = 0x126817 */
+#define TOKS_BASE 1206308 /* = 0x126824 */
+#define ETEX_PEN_BASE 1206564 /* = 0x126924 */
+#define BOX_BASE 1206568 /* = 0x126928 */
+#define CUR_FONT_LOC 1206824 /* = 0x126a28 */
+#define MATH_FONT_BASE 1206825 /* = 0x126a29 */
+#define CAT_CODE_BASE 1207593 /* = 0x126d29 */
+#define LC_CODE_BASE 2321705 /* = 0x236d29 */
+#define UC_CODE_BASE 3435817 /* = 0x346d29 */
+#define SF_CODE_BASE 4549929 /* = 0x456d29 */
+#define MATH_CODE_BASE 5664041 /* = 0x566d29 */
+#define INT_BASE 6778153 /* = 0x676d29 */
+#define COUNT_BASE 6778239 /* = 0x676d7f */
+#define DEL_CODE_BASE 6778495 /* = 0x676e7f */
+#define DIMEN_BASE 7892607 /* = 0x786e7f */
+#define SCALED_BASE 7892630 /* = 0x786e96 */
+#define EQTB_SIZE 7892885 /* = 0x786f95 */
+#define EQTB_TOP 8492885 /* = 0x819755 */
 
 /* Codes for core engine commands. */
 
@@ -465,6 +470,7 @@
 #define GLYPH_NODE 42 /* = 0x2a */
 #define PIC_NODE 43 /* = 0x2b */
 #define PDF_NODE 44 /* = 0x2c */
+#define LATESPECIAL_NODE 45 /* = 0x2d */
 
 /* Subcommand codes for the ABOVE command. */
 
@@ -531,6 +537,7 @@
 #define XETEX_INPUT_ENCODING_EXTENSION_CODE 44 /* = 0x2c */
 #define XETEX_DEFAULT_ENCODING_EXTENSION_CODE 45 /* = 0x2d */
 #define XETEX_LINEBREAK_LOCALE_EXTENSION_CODE 46 /* = 0x2e */
+#define PARTOKEN_NAME_CODE 47 /* = 0x2f */
 
 /* Subcommand codes for the FI_OR_ELSE command. */
 
@@ -851,6 +858,7 @@ typedef struct xetex_format_primitive_def_t {
     { "resettimer", EXTENSION, RESET_TIMER_CODE, xf_prim_init_none }, \
     { "setrandomseed", EXTENSION, SET_RANDOM_SEED_CODE, xf_prim_init_none }, \
     { "XeTeXpicfile", EXTENSION, PIC_FILE_CODE, xf_prim_init_none }, \
+    { "partokenname", EXTENSION, PARTOKEN_NAME_CODE, xf_prim_init_none }, \
     { "XeTeXpdffile", EXTENSION, PDF_FILE_CODE, xf_prim_init_none }, \
     { "XeTeXglyph", EXTENSION, GLYPH_CODE, xf_prim_init_none }, \
     { "XeTeXinputencoding", EXTENSION, XETEX_INPUT_ENCODING_EXTENSION_CODE, xf_prim_init_none }, \
@@ -962,15 +970,15 @@ typedef struct xetex_format_primitive_def_t {
     { "XeTeXcharclass", XETEX_DEF_CODE, SF_CODE_BASE, xf_prim_init_none }, \
     { "Umathcodenum", XETEX_DEF_CODE, MATH_CODE_BASE, xf_prim_init_none }, \
     { "XeTeXmathcodenum", XETEX_DEF_CODE, MATH_CODE_BASE, xf_prim_init_none }, \
-    { "Umathcode", XETEX_DEF_CODE, 6712618, xf_prim_init_none }, \
-    { "XeTeXmathcode", XETEX_DEF_CODE, 6712618, xf_prim_init_none }, \
+    { "Umathcode", XETEX_DEF_CODE, MATH_CODE_BASE + 1, xf_prim_init_none }, \
+    { "XeTeXmathcode", XETEX_DEF_CODE, MATH_CODE_BASE + 1, xf_prim_init_none }, \
     { "Udelcodenum", XETEX_DEF_CODE, DEL_CODE_BASE, xf_prim_init_none }, \
     { "XeTeXdelcodenum", XETEX_DEF_CODE, DEL_CODE_BASE, xf_prim_init_none }, \
-    { "Udelcode", XETEX_DEF_CODE, 7827069, xf_prim_init_none }, \
-    { "XeTeXdelcode", XETEX_DEF_CODE, 7827069, xf_prim_init_none }, \
-    { "textfont", DEF_FAMILY, 2255401, xf_prim_init_none }, \
-    { "scriptfont", DEF_FAMILY, 2255657, xf_prim_init_none }, \
-    { "scriptscriptfont", DEF_FAMILY, 2255913, xf_prim_init_none }, \
+    { "Udelcode", XETEX_DEF_CODE, DEL_CODE_BASE + 1, xf_prim_init_none }, \
+    { "XeTeXdelcode", XETEX_DEF_CODE, DEL_CODE_BASE + 1, xf_prim_init_none }, \
+    { "textfont", DEF_FAMILY, MATH_FONT_BASE + 0, xf_prim_init_none }, \
+    { "scriptfont", DEF_FAMILY, MATH_FONT_BASE + 256, xf_prim_init_none }, \
+    { "scriptscriptfont", DEF_FAMILY, MATH_FONT_BASE + 512, xf_prim_init_none }, \
     { "nullfont", SET_FONT, 0, FROZEN_NULL_FONT }, \
     { "font", DEF_FONT, 0, xf_prim_init_none }, \
     { "count", REGISTER, 0, xf_prim_init_none }, \
@@ -1161,6 +1169,9 @@ typedef struct xetex_format_primitive_def_t {
     { "XeTeXhyphenatablelength", ASSIGN_INT, INT_BASE + INT_PAR__xetex_hyphenatable_length, xf_prim_init_none }, \
     { "synctex", ASSIGN_INT, INT_BASE + INT_PAR__synctex, xf_prim_init_none }, \
     { "pdfoutput", ASSIGN_INT, INT_BASE + INT_PAR__pdfoutput, xf_prim_init_none }, \
+    { "partokencontext", ASSIGN_INT, INT_BASE + INT_PAR__partoken_context, xf_prim_init_none }, \
+    { "showstream", ASSIGN_INT, INT_BASE + INT_PAR__show_stream, xf_prim_init_none }, \
+    { "ignoreprimitiveerror", ASSIGN_INT, INT_BASE + INT_PAR__ignore_primitive_error, xf_prim_init_none }, \
     { "parindent", ASSIGN_DIMEN, DIMEN_BASE + DIMEN_PAR__par_indent, xf_prim_init_none }, \
     { "mathsurround", ASSIGN_DIMEN, DIMEN_BASE + DIMEN_PAR__math_surround, xf_prim_init_none }, \
     { "lineskiplimit", ASSIGN_DIMEN, DIMEN_BASE + DIMEN_PAR__line_skip_limit, xf_prim_init_none }, \

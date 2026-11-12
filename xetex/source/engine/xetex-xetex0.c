@@ -931,6 +931,11 @@ show_node_list(int32_t p)
                     print_esc_cstr("special");
                     print_mark(mem[p + 1].b32.s1);
                     break;
+                case LATESPECIAL_NODE:
+                    print_esc_cstr("special");
+                    print_cstr(" shipout");
+                    print_mark(mem[p + 1].b32.s1);
+                    break;
                 case LANGUAGE_NODE:
                     print_esc_cstr("setlanguage");
                     print_int(mem[p + 1].b32.s1);
@@ -1339,6 +1344,7 @@ flush_node_list(int32_t p)
                     break;
                 case WRITE_NODE:
                 case SPECIAL_NODE:
+                case LATESPECIAL_NODE:
                     delete_token_ref(mem[p + 1].b32.s1);
                     free_node(p, WRITE_NODE_SIZE);
                     goto done;
@@ -1535,6 +1541,7 @@ copy_node_list(int32_t p)
                     break;
                 case WRITE_NODE:
                 case SPECIAL_NODE:
+                case LATESPECIAL_NODE:
                     r = get_node(WRITE_NODE_SIZE);
                     mem[mem[p + 1].b32.s1].b32.s0++;
                     words = WRITE_NODE_SIZE;
@@ -2097,6 +2104,15 @@ void print_param(int32_t n)
         break;
     case INT_PAR__pdfoutput:
         print_esc_cstr("pdfoutput");
+        break;
+    case INT_PAR__partoken_context:
+        print_esc_cstr("partokencontext");
+        break;
+    case INT_PAR__show_stream:
+        print_esc_cstr("showstream");
+        break;
+    case INT_PAR__ignore_primitive_error:
+        print_esc_cstr("ignoreprimitiveerror");
         break;
     default:
         print_cstr("[unknown int32_t parameter!]");
@@ -3623,6 +3639,9 @@ print_cmd_chr(uint16_t cmd, int32_t chr_code)
         case XETEX_LINEBREAK_LOCALE_EXTENSION_CODE:
             print_esc_cstr("XeTeXlinebreaklocale");
             break;
+        case PARTOKEN_NAME_CODE:
+            print_esc_cstr("partokenname");
+            break;
         case XETEX_INPUT_ENCODING_EXTENSION_CODE:
             print_esc_cstr("XeTeXinputencoding");
             break;
@@ -4946,6 +4965,8 @@ void end_token_list(void)
                     param_ptr--;
                     flush_list(param_stack[param_ptr]);
                 }
+            else if (cur_input.index == OUTPUT_TEXT && !output_can_end)
+                fatal_error("Unbalanced output routine");
         }
     } else if (cur_input.index == U_TEMPLATE) {
 
@@ -4964,7 +4985,7 @@ void back_input(void)
 {
     int32_t p;
     while ((cur_input.state == TOKEN_LIST) && (cur_input.loc == TEX_NULL)
-           && (cur_input.index != V_TEMPLATE))
+           && (cur_input.index != V_TEMPLATE) && (cur_input.index != OUTPUT_TEXT))
         end_token_list();
     p = get_avail();
     mem[p].b32.s0 = cur_tok;
@@ -5606,6 +5627,8 @@ restart:
                         cur_chr = NO_EXPAND_FLAG;
                     }
                 } else {
+                    if (cur_cs == END_WRITE && cur_list.mode == 0)
+                        fatal_error("Unbalanced write command");
                     check_outer_validity();
                 }
             }
@@ -5968,7 +5991,8 @@ macro_call(void)
         } while (mem[r].b32.s0 != END_MATCH_TOKEN);
     }
 
-    while (cur_input.state == TOKEN_LIST && cur_input.loc == TEX_NULL && cur_input.index != V_TEMPLATE)
+    while (cur_input.state == TOKEN_LIST && cur_input.loc == TEX_NULL && cur_input.index != V_TEMPLATE &&
+           cur_input.index != OUTPUT_TEXT)
         end_token_list();
 
     begin_token_list(ref_count, MACRO);
@@ -6252,7 +6276,8 @@ reswitch:
                 scanner_status = save_scanner_status;
                 t = cur_tok;
                 back_input();
-                if (t >= CS_TOKEN_FLAG) {
+                /* (not \endwrite: tex.ch of web2c) */
+                if (t >= CS_TOKEN_FLAG && t != CS_TOKEN_FLAG + END_WRITE) {
                     p = get_avail();
                     mem[p].b32.s0 = CS_TOKEN_FLAG + FROZEN_DONT_EXPAND;
                     mem[p].b32.s1 = cur_input.loc;
@@ -8088,8 +8113,21 @@ restart:
             }
         } else if (cur_tok < CS_TOKEN_FLAG + SINGLE_BASE) {
             cur_val = cur_tok - (CS_TOKEN_FLAG + ACTIVE_BASE);
-        } else {
+        } else if (cur_tok < CS_TOKEN_FLAG + NULL_CS) {
             cur_val = cur_tok - (CS_TOKEN_FLAG + SINGLE_BASE);
+        } else {
+            /* a control symbol above U+FFFF: in the hash, its name a
+               surrogate pair */
+            int32_t m = hash[cur_tok - CS_TOKEN_FLAG].s1;
+            if (m >= 0x10000 && m < str_ptr && length(m) == 2) {
+                pool_pointer k = str_start[m - 0x10000];
+                if (str_pool[k] >= 0xD800 && str_pool[k] <= 0xDBFF &&
+                    str_pool[k + 1] >= 0xDC00 && str_pool[k + 1] <= 0xDFFF)
+                    cur_val = 0x10000 + (str_pool[k] - 0xD800) * 0x400 + str_pool[k + 1] - 0xDC00;
+                else
+                    cur_val = BIGGEST_USV + 1;
+            } else
+                cur_val = BIGGEST_USV + 1;
         }
 
         if (cur_val > BIGGEST_USV) {
@@ -8253,10 +8291,12 @@ xetex_scan_dimen(bool mu, bool inf, bool shortcut, bool requires_units)
                     cur_val = v;
                 }
 
-                if (cur_val_level == MU_VAL)
+                /* (recovers better from \mkern with a dimension: tex.ch of web2c) */
+                if (cur_val_level != INT_VAL) {
+                    if (cur_val_level != MU_VAL)
+                        mu_error();
                     goto attach_sign;
-                if (cur_val_level != INT_VAL)
-                    mu_error();
+                }
             } else {
                 scan_something_internal(DIMEN_VAL, false);
                 if (cur_val_level == DIMEN_VAL)
@@ -9817,7 +9857,7 @@ conv_toks(void)
         break;
 
     case XETEX_REVISION_CODE:
-        print_cstr(".999994");
+        print_cstr(".999998");
         break;
 
     case XETEX_VARIATION_NAME_CODE:
@@ -10460,9 +10500,10 @@ conditional(void)
             p = LLIST_link(p);
         }
 
+        /* (one character above U+FFFF: in the hash) */
         if (m == first)
             cur_cs = NULL_CS;
-        else if (m == first + 1)
+        else if (m == first + 1 && buffer[first] <= 0xFFFF)
             cur_cs = SINGLE_BASE + buffer[first];
         else
             cur_cs = id_lookup(first, m - first); /*:1556*/
@@ -10615,8 +10656,10 @@ begin_name(void)
 }
 
 
+/* c: a character of the name, above U+FFFF too (file names with them:
+   XeTeX of TeX Live 2024), stored as UTF-16 */
 bool
-more_name(UTF16_code c)
+more_name(UnicodeScalar c)
 {
     if (stop_at_space && file_name_quote_char == 0 && c == ' ' )
         return false;
@@ -10632,10 +10675,14 @@ more_name(UTF16_code c)
         return true;
     }
 
-    if (pool_ptr + 1 > pool_size)
+    if (pool_ptr + (c > 0xFFFF ? 2 : 1) > pool_size)
         overflow("pool size", pool_size - init_pool_ptr);
 
-    str_pool[pool_ptr++] = c;
+    if (c > 0xFFFF) {
+        str_pool[pool_ptr++] = (c - 0x10000) / 0x400 + 0xD800;
+        str_pool[pool_ptr++] = c % 0x400 + 0xDC00;
+    } else
+        str_pool[pool_ptr++] = c;
 
     if (IS_DIR_SEP(c)) {
         area_delimiter = cur_length();
@@ -11712,8 +11759,27 @@ read_font_info(int32_t u, str_number nom, str_number aire, scaled_t s)
     if (s != -1000) {
         if (s >= 0)
             z = s;
-        else
+        else {
+            /* not scaled to 2048pt or more (tex.ch of web2c, TeX Live 2024) */
+            bool save_arith_error = arith_error;
+            scaled_t sw = z;
             z = xn_over_d(z, -(int32_t) s, 1000);
+            if (arith_error || z >= 01000000000) {
+                error_here_with_diagnostic("Font ");
+                sprint_cs(u);
+                print_char('=');
+                print_file_name(nom, aire, cur_ext);
+                print_cstr(" scaled ");
+                print_int(-(int32_t) s);
+                print_cstr(" scaled to 2048pt or higher");
+                capture_to_diagnostic(NULL);
+                help_ptr = 1;
+                help_line[0] = "I will ignore the scaling factor.";
+                error();
+                z = sw;
+            }
+            arith_error = save_arith_error;
+        }
     }
 
     font_size[f] = z;
@@ -13854,6 +13920,19 @@ done:
 }
 
 
+/* \ignoreprimitiveerror (pdfTeX and XeTeX of TeX Live 2025): an error of
+   TeX that the bits of the parameter turn into a line in the log */
+static void
+print_ignored_err(const char *message)
+{
+    selector_t old_setting = selector;
+    selector = SELECTOR_LOG_ONLY;
+    print_ln();
+    print_cstr("ignored: ");
+    print_cstr(message);
+    selector = old_setting;
+}
+
 int32_t vert_break(int32_t p, scaled_t h, scaled_t d)
 {
     int32_t prev_p;
@@ -13960,16 +14039,20 @@ update_heights: /*1011: */
             active_width[2 + mem[q].b16.s1] = active_width[2 + mem[q].b16.s1] + mem[q + 2].b32.s1;
             active_width[6] = active_width[6] + mem[q + 3].b32.s1;
             if ((mem[q].b16.s0 != NORMAL) && (mem[q + 3].b32.s1 != 0)) {
-                error_here_with_diagnostic("Infinite glue shrinkage found in box being split");
-                capture_to_diagnostic(NULL);
-                {
-                    help_ptr = 4;
-                    help_line[3] = "The box you are \\vsplitting contains some infinitely";
-                    help_line[2] = "shrinkable glue, e.g., `\\vss' or `\\vskip 0pt minus 1fil'.";
-                    help_line[1] = "Such glue doesn't belong there; but you can safely proceed,";
-                    help_line[0] = "since the offensive shrinkability has been made finite.";
+                if (INTPAR(ignore_primitive_error) & 1)
+                    print_ignored_err("Infinite glue shrinkage found in box being split");
+                else {
+                    error_here_with_diagnostic("Infinite glue shrinkage found in box being split");
+                    capture_to_diagnostic(NULL);
+                    {
+                        help_ptr = 4;
+                        help_line[3] = "The box you are \\vsplitting contains some infinitely";
+                        help_line[2] = "shrinkable glue, e.g., `\\vss' or `\\vskip 0pt minus 1fil'.";
+                        help_line[1] = "Such glue doesn't belong there; but you can safely proceed,";
+                        help_line[0] = "since the offensive shrinkability has been made finite.";
+                    }
+                    error();
                 }
-                error();
                 r = new_spec(q);
                 GLUE_SPEC_shrink_order(r) = NORMAL;
                 delete_glue_ref(q);
@@ -15505,6 +15588,7 @@ just_copy(int32_t p, int32_t h, int32_t t)
 
                 case WRITE_NODE:
                 case SPECIAL_NODE:
+                case LATESPECIAL_NODE:
                     r = get_node(WRITE_NODE_SIZE);
                     TOKEN_LIST_ref_count(WRITE_NODE_tokens(p))++;
                     words = WRITE_NODE_SIZE;
@@ -16112,8 +16196,12 @@ void new_font(small_number a)
                     if (s > 0) {
                         if (s == font_size[f])
                             goto common_ending;
-                    } else if (font_size[f] == xn_over_d(font_dsize[f], -(int32_t) s, 1000))
-                        goto common_ending;
+                    } else {
+                        /* (scaled to 2048pt or more: a new font, refused) */
+                        arith_error = false;
+                        if (font_size[f] == xn_over_d(font_dsize[f], -(int32_t) s, 1000) && !arith_error)
+                            goto common_ending;
+                    }
                 }
                 append_str(cur_area);
                 append_str(cur_name);
@@ -16127,8 +16215,11 @@ void new_font(small_number a)
                         if (s > 0) {
                             if (s == font_size[f])
                                 goto common_ending;
-                        } else if (font_size[f] == xn_over_d(font_dsize[f], -(int32_t) s, 1000))
-                            goto common_ending;
+                        } else {
+                            arith_error = false;
+                            if (font_size[f] == xn_over_d(font_dsize[f], -(int32_t) s, 1000) && !arith_error)
+                                goto common_ending;
+                        }
                     }
                 } else {
 
@@ -16246,6 +16337,22 @@ shift_case(void)
 }
 
 
+/* \showstream (showstream.ch of web2c): the \show commands write to that
+   \write stream when it is open */
+static bool
+show_stream_open(void)
+{
+    return INTPAR(show_stream) >= 0 && INTPAR(show_stream) < SELECTOR_NO_PRINT &&
+        write_open[INTPAR(show_stream)];
+}
+
+static void
+adjust_selector_for_show_stream(void)
+{
+    if (show_stream_open())
+        selector = INTPAR(show_stream);
+}
+
 void show_whatever(void)
 {
     int32_t p;
@@ -16254,12 +16361,14 @@ void show_whatever(void)
     int32_t l;
     int32_t n;
 
-    // In all cases we eventually call error().
-    diagnostic_begin_capture_warning_here();
+    // In all cases we eventually call error(), but when written to a stream
+    if (!show_stream_open())
+        diagnostic_begin_capture_warning_here();
 
     switch (cur_chr) {
     case 3:
         {
+            adjust_selector_for_show_stream();
             begin_diagnostic();
             show_activities();
         }
@@ -16277,6 +16386,7 @@ void show_whatever(void)
                 else
                     p = mem[cur_ptr + 1].b32.s1;
             }
+            adjust_selector_for_show_stream();
             begin_diagnostic();
             print_nl_cstr("> \\box");
             print_int(cur_val);
@@ -16290,6 +16400,7 @@ void show_whatever(void)
     case 0:
         {
             get_token();
+            adjust_selector_for_show_stream();
             print_nl_cstr("> ");
             if (cur_cs != 0) {
                 sprint_cs(cur_cs);
@@ -16301,12 +16412,14 @@ void show_whatever(void)
         break;
     case 4:
         {
+            adjust_selector_for_show_stream();
             begin_diagnostic();
             show_save_groups();
         }
         break;
     case 6:
         {
+            adjust_selector_for_show_stream();
             begin_diagnostic();
             print_nl_cstr("");
             print_ln();
@@ -16348,6 +16461,7 @@ void show_whatever(void)
     default:
         {
             p = the_toks();
+            adjust_selector_for_show_stream();
             print_nl_cstr("> ");
             token_show(TEMP_HEAD);
             flush_list(mem[TEMP_HEAD].b32.s1);
@@ -16374,6 +16488,14 @@ void show_whatever(void)
     }
 
 common_ending:
+    if (selector < SELECTOR_NO_PRINT) {
+        /* written to a stream: no error */
+        print_ln();
+        selector = interaction == BATCH_MODE ? SELECTOR_NO_PRINT : SELECTOR_TERM_ONLY;
+        if (log_opened)
+            selector = selector + 2;
+        return;
+    }
     capture_to_diagnostic(NULL); // calling with null twice is fine
     if (interaction < ERROR_STOP_MODE) {
         help_ptr = 0;
@@ -16456,7 +16578,14 @@ void do_extension(void)
         break;
 
     case SPECIAL_NODE:
-        {
+        /* \special shipout{...}: expanded at shipout, as pdfTeX does (TeX
+           Live 2023) */
+        if (scan_keyword("shipout")) {
+            new_whatsit(LATESPECIAL_NODE, WRITE_NODE_SIZE);
+            mem[cur_list.tail + 1].b32.s0 = TEX_NULL;
+            p = scan_toks(false, false);
+            mem[cur_list.tail + 1].b32.s1 = def_ref;
+        } else {
             new_whatsit(SPECIAL_NODE, WRITE_NODE_SIZE);
             mem[cur_list.tail + 1].b32.s0 = TEX_NULL;
             p = scan_toks(false, true);
@@ -16503,6 +16632,16 @@ void do_extension(void)
 
     case RESET_TIMER_CODE:
         get_seconds_and_micros(&epochseconds, &microseconds);
+        break;
+
+    /* \partokenname (pdfTeX and XeTeX of TeX Live 2024): the token TeX
+       inserts as \par */
+    case PARTOKEN_NAME_CODE:
+        get_token();
+        if (cur_cs > 0) {
+            par_loc = cur_cs;
+            par_token = cur_tok;
+        }
         break;
 
     case SET_RANDOM_SEED_CODE:
@@ -16699,6 +16838,23 @@ tt_insert_special(const char *ascii_text)
     begin_token_list(toklist_start, INSERTED);
 }
 
+/* \partokencontext (pdfTeX and XeTeX of TeX Live 2024): at least
+   [context], a paragraph left open at the end of a group ends with the
+   token of \partokenname, read before the brace again, instead of
+   silently: 1 for \vbox, \vtop and \vcenter, 2 for \insert, \vadjust,
+   \output, \noalign and the cells of \valign too (partoken.ch of web2c) */
+static bool
+insert_par_token(int32_t context)
+{
+    if (INTPAR(partoken_context) < context || cur_list.mode != HMODE)
+        return false;
+    back_input();
+    cur_tok = par_token;
+    back_input();
+    cur_input.index = INSERTED;
+    return true;
+}
+
 void
 handle_right_brace(void)
 {
@@ -16737,16 +16893,22 @@ handle_right_brace(void)
         break;
 
     case VBOX_GROUP:
+        if (insert_par_token(1))
+            break;
         end_graf();
         package(0);
         break;
 
     case VTOP_GROUP:
+        if (insert_par_token(1))
+            break;
         end_graf();
         package(VTOP_CODE);
         break;
 
     case INSERT_GROUP:
+        if (insert_par_token(2))
+            break;
         end_graf();
         q = GLUEPAR(split_top_skip);
         GLUE_SPEC_ref_count(q)++;
@@ -16782,7 +16944,12 @@ handle_right_brace(void)
         break;
 
     case OUTPUT_GROUP: /*1062:*/
-        if (cur_input.loc != TEX_NULL || (cur_input.index != OUTPUT_TEXT && cur_input.index != BACKED_UP)) {
+        if (insert_par_token(2))
+            break;
+        /* (the brace ending it may have been backed up) */
+        while (cur_input.state == TOKEN_LIST && cur_input.loc == TEX_NULL && cur_input.index == BACKED_UP)
+            end_token_list();
+        if (cur_input.state != TOKEN_LIST || cur_input.loc != TEX_NULL || cur_input.index != OUTPUT_TEXT) {
             error_here_with_diagnostic("Unbalanced output routine");
             capture_to_diagnostic(NULL);
             help_ptr = 2;
@@ -16795,7 +16962,9 @@ handle_right_brace(void)
             } while (cur_input.loc != TEX_NULL);
         }
 
+        output_can_end = true;
         end_token_list();
+        output_can_end = false;
         end_graf();
         unsave();
         output_active = false;
@@ -16853,12 +17022,16 @@ handle_right_brace(void)
         break;
 
     case NO_ALIGN_GROUP:
+        if (insert_par_token(2))
+            break;
         end_graf();
         unsave();
         align_peek();
         break;
 
     case VCENTER_GROUP:
+        if (insert_par_token(1))
+            break;
         end_graf();
         unsave();
         save_ptr = save_ptr - 2;
@@ -17273,7 +17446,8 @@ reswitch:
 
     case VMODE + ENDV:
     case HMODE + ENDV:
-        do_endv();
+        if (!insert_par_token(2))
+            do_endv();
         break;
 
     case ANY_MODE(END_CS_NAME):
@@ -18540,7 +18714,13 @@ prune_page_top(int32_t p, bool s)
             q = new_skip_param(GLUE_PAR__split_top_skip);
             mem[prev_p].b32.s1 = q;
             mem[q].b32.s1 = p;
-            if (mem[temp_ptr + 1].b32.s1 > mem[p + 3].b32.s1)
+            /* (upwards, the first box's top is its depth: TeX Live 2023) */
+            if (INTPAR(xetex_upwards) > 0) {
+                if (mem[temp_ptr + 1].b32.s1 > mem[p + 2].b32.s1)
+                    mem[temp_ptr + 1].b32.s1 = mem[temp_ptr + 1].b32.s1 - mem[p + 2].b32.s1;
+                else
+                    mem[temp_ptr + 1].b32.s1 = 0;
+            } else if (mem[temp_ptr + 1].b32.s1 > mem[p + 3].b32.s1)
                 mem[temp_ptr + 1].b32.s1 = mem[temp_ptr + 1].b32.s1 - mem[p + 3].b32.s1;
             else
                 mem[temp_ptr + 1].b32.s1 = 0;
