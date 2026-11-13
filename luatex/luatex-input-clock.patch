@@ -116,7 +116,7 @@ diff -ruN a/luatexdir/pdf/pdffont.c b/luatexdir/pdf/pdffont.c
      return ci;
 diff -ruN a/luatexdir/tex/equivalents.c b/luatexdir/tex/equivalents.c
 --- a/luatexdir/tex/equivalents.c	2026-11-13 21:58:56.333285854 +0900
-+++ b/luatexdir/tex/equivalents.c	2026-11-13 21:58:56.357474322 +0900
++++ b/luatexdir/tex/equivalents.c	2026-11-13 22:30:50.068110228 +0900
 @@ -651,6 +651,7 @@
      }
      if (trace)
@@ -133,7 +133,17 @@ diff -ruN a/luatexdir/tex/equivalents.c b/luatexdir/tex/equivalents.c
      eq_destroy(eqtb[p]);
      set_eq_level(p, level_one);
      set_eq_type(p, t);
-@@ -793,6 +795,7 @@
+@@ -734,7 +736,8 @@
+         check_full_save_stack();
+         save_type(save_ptr) = insert_token;
+         save_level(save_ptr) = level_zero;
+-        save_value(save_ptr) = t;
++        /*tex The input clock: the context of the token in its tag. */
++        save_value(save_ptr) = input_clock_leaf(t);
+         incr(save_ptr);
+     }
+ }
+@@ -793,6 +796,7 @@
                              diagnostic_trace(p, "retaining");
                      } else {
                          /*tex Destroy the current value: */
@@ -232,8 +242,8 @@ diff -ruN a/luatexdir/tex/expand.c b/luatexdir/tex/expand.c
      if (n > 0) {
 diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
 --- a/luatexdir/tex/inputstack.c	2026-11-13 21:58:56.333471645 +0900
-+++ b/luatexdir/tex/inputstack.c	2026-11-13 21:58:56.357875910 +0900
-@@ -37,6 +37,935 @@
++++ b/luatexdir/tex/inputstack.c	2026-11-13 22:30:50.068311434 +0900
+@@ -37,6 +37,969 @@
  
  in_state_record cur_input;
  
@@ -348,6 +358,40 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
 +{
 +    unsigned long long x = ((unsigned long long) parent << 32 | tag) * 0x9e3779b97f4a7c15ull;
 +    return (unsigned int) (x >> 32) & (unsigned int) (input_clock_call_hash_size - 1);
++}
++
++/*tex
++    The token or character |c| read in a macro call (|cur_ctx|), with the tag of
++    a leaf of the calls: the entry (|cur_ctx|, its place), flagged; |c| as it is
++    at the top level, without a place, or with a leaf already.
++*/
++
++int input_clock_leaf(int c)
++{
++    unsigned int tag = retcon_tag_of(c);
++    if (cur_ctx == 0 || tag == 0 || (tag & INPUT_CLOCK_LEAF))
++        return c;
++    return (int) retcon_tag_with(c, INPUT_CLOCK_LEAF | input_clock_intern(cur_ctx, tag));
++}
++
++/*tex |t| with the place of its leaf. */
++
++int input_clock_unleaf(int t)
++{
++    unsigned int tag = retcon_tag_of(t), i = tag & ~INPUT_CLOCK_LEAF;
++    if (!(tag & INPUT_CLOCK_LEAF))
++        return t;
++    return (int) retcon_tag_with(t, i < (unsigned int) input_clock_call_count ? input_clock_calls[i].tag : 0);
++}
++
++/*tex The context of the leaf of |t|: 0 for a place read outside the calls, |cur_ctx| without a place. */
++
++unsigned int input_clock_leaf_ctx(int t)
++{
++    unsigned int tag = retcon_tag_of(t), i = tag & ~INPUT_CLOCK_LEAF;
++    if (!(tag & INPUT_CLOCK_LEAF))
++        return tag ? 0 : cur_ctx;
++    return i < (unsigned int) input_clock_call_count ? input_clock_calls[i].parent : 0;
 +}
 +
 +unsigned int input_clock_intern(unsigned int parent, unsigned int tag)
@@ -1169,7 +1213,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
  /*tex The number of lines in the buffer, less one: */
  
  int in_open = 0;
-@@ -516,6 +1445,8 @@
+@@ -516,6 +1479,8 @@
      istate = token_list;
      istart = p;
      token_type = (unsigned char) t;
@@ -1178,7 +1222,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
      if (t >= macro) {
          /*tex The token list starts with a reference count. */
          add_token_ref(p);
-@@ -613,6 +1544,7 @@
+@@ -613,6 +1578,7 @@
      istart = p;
      token_type = backed_up;
      iloc = p;
@@ -1186,7 +1230,31 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
  }
  
  /*tex
-@@ -677,6 +1609,49 @@
+@@ -624,8 +1590,14 @@
+ void reinsert_token(boolean a, halfword pp)
+ {
+     halfword t;
++    /*tex
++        The input clock: the token saved by |\aftergroup|, put back in the
++        context it was read in (its leaf), with its place.
++    */
++    unsigned int saved_ctx = cur_ctx;
+     t = cur_tok;
+-    cur_tok = pp;
++    cur_ctx = input_clock_leaf_ctx(pp);
++    cur_tok = input_clock_unleaf(pp);
+     if (a) {
+         halfword p;
+         p = get_avail();
+@@ -643,6 +1615,7 @@
+         back_input();
+     }
+     cur_tok = t;
++    cur_ctx = saved_ctx;
+ }
+ 
+ /*tex
+@@ -677,6 +1650,49 @@
      line_partial = false;
      /*tex Prepare terminal input \SYNCTEX\ information. */
      synctex_tag = 0;
@@ -1236,7 +1304,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
  }
  
  /*tex
-@@ -807,6 +1782,7 @@
+@@ -807,6 +1823,7 @@
          if (sz == 1)
              sz = 2;
          r = new_node(pseudo_line_node, sz);
@@ -1244,7 +1312,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
          i = r;
          while (--sz > 1) {
              w.b0 = s[m++];
-@@ -941,6 +1917,7 @@
+@@ -941,6 +1958,7 @@
              max_buf_stack = last + 1;
          while ((last > first) && (buffer[last - 1] == ' '))
              decr(last);
@@ -1252,7 +1320,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
          flush_node(p);
      }
      return true;
-@@ -955,6 +1932,8 @@
+@@ -955,6 +1973,8 @@
  void pseudo_close(void)
  {
      halfword p;
@@ -1263,7 +1331,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
      pseudo_files = p;
 diff -ruN a/luatexdir/tex/inputstack.h b/luatexdir/tex/inputstack.h
 --- a/luatexdir/tex/inputstack.h	2026-11-13 21:58:56.333488136 +0900
-+++ b/luatexdir/tex/inputstack.h	2026-11-13 21:58:56.358016790 +0900
++++ b/luatexdir/tex/inputstack.h	2026-11-13 22:30:50.067926267 +0900
 @@ -38,6 +38,22 @@
      signed short cattable_field:16; /* category table used by the current line (see textoken.c) */
      boolean partial_field:8;        /* is the current line partial? (see textoken.c) */
@@ -1287,7 +1355,7 @@ diff -ruN a/luatexdir/tex/inputstack.h b/luatexdir/tex/inputstack.h
  } in_state_record;
  
  extern in_state_record *input_stack;
-@@ -56,6 +72,98 @@
+@@ -56,6 +72,110 @@
  #  define  line_catcode_table cur_input.cattable_field
  #  define  line_partial cur_input.partial_field
  
@@ -1382,6 +1450,18 @@ diff -ruN a/luatexdir/tex/inputstack.h b/luatexdir/tex/inputstack.h
 +
 +static inline unsigned int retcon_tag_of(long long x) { (void) x; return cur_tag; }
 +static inline unsigned int retcon_tag_at(long long x) { (void) x; return 0; }
++
++/*tex
++    |x| with the tag |t|: given by the tags of commode, |x| otherwise. A token
++    saved by |\aftergroup| has the tag of a leaf of the calls (the entry of
++    its context and its place, flagged): the save stack keeps its context.
++*/
++
++static inline long long retcon_tag_with(long long x, unsigned int t) { (void) t; return x; }
++#define INPUT_CLOCK_LEAF 0x80000000u
++extern int input_clock_leaf(int c);
++extern int input_clock_unleaf(int t);
++extern unsigned int input_clock_leaf_ctx(int t);
 +
  /*
  Let's look more closely now at the control variables
