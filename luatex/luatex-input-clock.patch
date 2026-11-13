@@ -305,8 +305,8 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
 +    The contexts of the macro calls: a context is a call (the place of the
 +    name of the macro) in a context, interned; 0 is outside any call. The
 +    tokens read from an input level have its context (|cur_ctx|, set with
-+    |cur_tag|): a macro gets that of its call, its parameters that of the
-+    caller (where the arguments were read), a file or other token list that
++    |cur_tag|): a macro gets that of its call, its parameters that too (the
++    call they are arguments of), a file or other token list that
 +    of the last token read when it began. A call whose name has no place of
 +    its own (from the format, whose tokens keep the place of the last one
 +    read) is the context it is made in. State of the compartment too.
@@ -1148,8 +1148,8 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
      istate = token_list;
      istart = p;
      token_type = (unsigned char) t;
-+    /*tex The context of the tokens: of the caller for parameters. */
-+    cur_input.ctx_field = t == parameter ? input_stack[input_ptr - 1].caller_ctx_field : cur_ctx;
++    /*tex The context of the tokens: for parameters, that of their macro. */
++    cur_input.ctx_field = t == parameter ? input_stack[input_ptr - 1].ctx_field : cur_ctx;
      if (t >= macro) {
          /*tex The token list starts with a reference count. */
          add_token_ref(p);
