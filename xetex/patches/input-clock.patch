@@ -11,7 +11,7 @@ diff -ru a/engine/xetex-errors.c b/engine/xetex-errors.c
      if (halt_on_error_p) {
 diff -ru a/engine/xetex-ini.c b/engine/xetex-ini.c
 --- a/engine/xetex-ini.c	2026-11-13 18:01:19.089920626 +0900
-+++ b/engine/xetex-ini.c	2026-11-13 18:21:39.132683583 +0900
++++ b/engine/xetex-ini.c	2026-11-13 21:59:59.476185051 +0900
 @@ -254,7 +254,8 @@
  scaled_t active_width[7];
  int32_t hc[4099];
@@ -22,7 +22,17 @@ diff -ru a/engine/xetex-ini.c b/engine/xetex-ini.c
  unsigned char cur_lang;
  int32_t max_hyph_char;
  unsigned char hyf[4097];
-@@ -1434,11 +1435,24 @@
+@@ -312,6 +313,9 @@
+ bool ins_disc;
+ int32_t cur_box;
+ int32_t after_token;
++#if INPUT_CLOCK_CALLS
++uint32_t after_token_ctx;
++#endif
+ bool long_help_seen;
+ str_number format_ident;
+ rust_output_handle_t write_file[16];
+@@ -1434,11 +1438,24 @@
                      get_token();
              }
          } else {
@@ -47,7 +57,18 @@ diff -ru a/engine/xetex-ini.c b/engine/xetex-ini.c
              back_input();
          }
  
-@@ -3517,6 +3531,7 @@
+@@ -2074,6 +2091,10 @@
+ done: /*1304:*/
+     if (after_token != 0) {
+         cur_tok = after_token;
++#if INPUT_CLOCK_CALLS
++        /* (put back in its context, as \futurelet) */
++        cur_ctx = after_token_ctx;
++#endif
+         back_input();
+         after_token = 0;
+     }
+@@ -3517,6 +3538,7 @@
      free(hyph_word);
      free(hyph_list);
      free(hyph_link);
@@ -55,7 +76,7 @@ diff -ru a/engine/xetex-ini.c b/engine/xetex-ini.c
  
      // initialize_more_variables @ 3277
      free(native_text);
-@@ -3625,6 +3640,7 @@
+@@ -3625,6 +3647,7 @@
      hyph_word = xmalloc_array(str_number, hyph_size);
      hyph_list = xmalloc_array(int32_t, hyph_size);
      hyph_link = xmalloc_array(hyph_pointer, hyph_size);
@@ -1344,7 +1365,7 @@ diff -ru a/engine/xetex-shipout.c b/engine/xetex-shipout.c
  
 diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
 --- a/engine/xetex-xetex0.c	2026-11-13 18:01:19.090633105 +0900
-+++ b/engine/xetex-xetex0.c	2026-11-13 19:40:57.855645244 +0900
++++ b/engine/xetex-xetex0.c	2026-11-13 21:59:59.477014833 +0900
 @@ -71,10 +71,12 @@
          }
  
@@ -1832,7 +1853,17 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
          print_cstr("OK");
      }
      if (selector == SELECTOR_TERM_AND_LOG) {
-@@ -17744,9 +17886,9 @@
+@@ -17641,6 +17783,9 @@
+     case ANY_MODE(AFTER_ASSIGNMENT):
+         get_token();
+         after_token = cur_tok;
++#if INPUT_CLOCK_CALLS
++        after_token_ctx = cur_ctx;
++#endif
+         break;
+ 
+     case ANY_MODE(AFTER_GROUP):
+@@ -17744,9 +17889,9 @@
                  native_text = xrealloc(native_text, native_text_size * sizeof(UTF16_code));
              }
  
@@ -1844,7 +1875,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
              native_len++;
          } else {
              while (native_text_size <= native_len + 1) {
-@@ -17754,7 +17896,7 @@
+@@ -17754,7 +17899,7 @@
                  native_text = xrealloc(native_text, native_text_size * sizeof(UTF16_code));
              }
  
@@ -1853,7 +1884,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
              native_len++;
          }
  
-@@ -17799,6 +17941,9 @@
+@@ -17799,6 +17944,9 @@
  collected:
          if ((font_mapping[main_f] != NULL)) {
              main_k = apply_mapping(font_mapping[main_f], native_text, native_len);
@@ -1863,7 +1894,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
              native_len = 0;
  
              while (native_text_size <= native_len + main_k) {
-@@ -17895,7 +18040,7 @@
+@@ -17895,7 +18043,7 @@
                          for_end = mem[main_pp + 4].b16.s1 - 1;
                          if (main_p <= for_end)
                              do {
@@ -1872,7 +1903,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
                                  native_len++;
                              }
                              while (main_p++ < for_end);
-@@ -17906,7 +18051,7 @@
+@@ -17906,7 +18054,7 @@
                          for_end = main_h - 1;
                          if (main_p <= for_end)
                              do {
@@ -1881,7 +1912,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
                                  native_len++;
                              }
                              while (main_p++ < for_end);
-@@ -17988,16 +18133,17 @@
+@@ -17988,16 +18136,17 @@
                      for_end = mem[main_pp + 4].b16.s1 - 1;
                      if (main_p <= for_end)
                          do
@@ -1901,7 +1932,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
                          while (main_p++ < for_end);
                  }
                  set_native_metrics(cur_list.tail, (INTPAR(xetex_use_glyph_metrics) > 0));
-@@ -18017,9 +18163,10 @@
+@@ -18017,9 +18166,10 @@
                      for_end = main_k - 1;
                      if (main_p <= for_end)
                          do
@@ -1913,7 +1944,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
                  set_native_metrics(cur_list.tail, (INTPAR(xetex_use_glyph_metrics) > 0));
              }
          }
-@@ -18059,6 +18206,7 @@
+@@ -18059,6 +18209,7 @@
                                  new_native_word_node(main_f,
                                                       mem[main_pp + 4].b16.s1 + 1 + mem[cur_list.tail +
                                                                                          4].b16.s1);
@@ -1921,7 +1952,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
                              main_k = 0;
                              {
                                  register int32_t for_end;
-@@ -18066,12 +18214,12 @@
+@@ -18066,12 +18217,12 @@
                                  for_end = mem[main_pp + 4].b16.s1 - 1;
                                  if (t <= for_end)
                                      do {
@@ -1936,7 +1967,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
                              main_k++;
                              {
                                  register int32_t for_end;
-@@ -18079,7 +18227,7 @@
+@@ -18079,7 +18230,7 @@
                                  for_end = mem[cur_list.tail + 4].b16.s1 - 1;
                                  if (t <= for_end)
                                      do {
@@ -1945,7 +1976,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
                                          main_k++;
                                      }
                                      while (t++ < for_end);
-@@ -18174,7 +18322,7 @@
+@@ -18174,7 +18325,7 @@
      }
  
      mem[lig_stack].b16.s1 = main_f;
@@ -1954,7 +1985,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
      mem[lig_stack].b16.s0 = cur_l;
      cur_q = cur_list.tail;
  
-@@ -18349,7 +18497,7 @@
+@@ -18349,7 +18500,7 @@
      }
  
      mem[lig_stack].b16.s1 = main_f;
@@ -1965,7 +1996,7 @@ diff -ru a/engine/xetex-xetex0.c b/engine/xetex-xetex0.c
      if (cur_r == false_bchar)
 diff -ru a/engine/xetex-xetexd.h b/engine/xetex-xetexd.h
 --- a/engine/xetex-xetexd.h	2026-11-13 18:01:19.090863110 +0900
-+++ b/engine/xetex-xetexd.h	2026-11-13 19:40:57.847119359 +0900
++++ b/engine/xetex-xetexd.h	2026-11-13 21:59:59.475805768 +0900
 @@ -269,6 +269,31 @@
  #define NATIVE_NODE_glyph_count(p) mem[(p) + 4].b16.s0
  #define NATIVE_NODE_glyph_info_ptr(p) mem[(p) + 5].ptr
@@ -2109,3 +2140,13 @@ diff -ru a/engine/xetex-xetexd.h b/engine/xetex-xetexd.h
  extern unsigned char cur_lang;
  extern int32_t max_hyph_char;
  extern unsigned char hyf[4097];
+@@ -680,6 +793,9 @@
+ extern bool ins_disc;
+ extern int32_t cur_box;
+ extern int32_t after_token;
++#if INPUT_CLOCK_CALLS
++extern uint32_t after_token_ctx; /* the context after_token was read in */
++#endif
+ extern bool long_help_seen;
+ extern str_number format_ident;
+ extern rust_output_handle_t write_file[16];
