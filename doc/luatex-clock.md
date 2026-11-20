@@ -73,9 +73,8 @@ it yet.
   (`input_clock_cs_lookup`, `_next`, `_name`, `_text`, and `_place`: where
   the current meaning was given, the place of the name in the definition,
   `place eqtb hh.v.RH` in `luatex.tags`), the catcodes of the current
-  table (`input_clock_catcode`), the history of the changes of both
-  (`input_clock_changes`: hooks in `eq_define`, `geq_define`, `unsave`,
-  `set_cat_code`, `unsave_cat_codes`), and the errors
+  table (`input_clock_catcode`), as they are when the driver asks (at a
+  place: the run stopped there), and the errors
   (`input_clock_errors`: the message captured from the "! " to the end of
   its line in `tprint`, `print_char` and `print_ln`, recorded at `error()`;
   the place where it was raised, the token at fault, the context; `\show`
