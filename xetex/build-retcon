@@ -430,22 +430,24 @@ if [ -n "${LIB:-}" ]; then
     "$src/include/tectonic_bridge_flate.h" "$lib/include/"
   cat > "$lib/include/retcon_clock.h" <<'EOF2'
 /* The input clock of the compartment (xetex/patches/input-clock.patch), read by
-   the outside between the compartment calls */
+   the outside between the compartment calls. (Not const: the compartment
+   changes them between the reads, and a compiler may keep the value of a
+   const object across calls, as clang does in the wasm build.) */
 #ifndef RETCON_CLOCK_H
 #define RETCON_CLOCK_H
 #include <stdint.h>
 typedef struct { uint32_t clock; int32_t file; uint64_t offset; uint32_t parent; } input_clock_entry;
 typedef struct { uint32_t parent, tag; } input_clock_call;
-extern const uint32_t input_clock, cur_tag;
+extern uint32_t input_clock, cur_tag;
 /* the tag of the token being printed (0 out of show_token_list): for the
    bytes of a \write, the place of the text written */
-extern const uint32_t input_clock_print_tag;
-extern input_clock_entry *const input_clock_log;
-extern const int32_t input_clock_log_len;
-extern char **const input_clock_files;
-extern const int32_t input_clock_file_count;
-extern input_clock_call *const input_clock_calls;
-extern const int32_t input_clock_call_count;
+extern uint32_t input_clock_print_tag;
+extern input_clock_entry *input_clock_log;
+extern int32_t input_clock_log_len;
+extern char **input_clock_files;
+extern int32_t input_clock_file_count;
+extern input_clock_call *input_clock_calls;
+extern int32_t input_clock_call_count;
 /* Queries (they change nothing): the control sequence of a name (code
    points), and the place of the definition of its meaning (0: none), with
    its kind (0 undefined, 1 a macro, 2 something else) */
@@ -465,8 +467,8 @@ typedef struct { uint32_t clock; int32_t p, old; uint32_t old_place; } input_clo
 /* in segments of INPUT_CLOCK_CHANGE_SEG: the change i at
    input_clock_change_at(i) */
 #define INPUT_CLOCK_CHANGE_SEG 65536
-extern input_clock_change *const *const input_clock_change_segs;
-extern const int32_t input_clock_change_count;
+extern input_clock_change **input_clock_change_segs;
+extern int32_t input_clock_change_count;
 static inline const input_clock_change *input_clock_change_at(int32_t i)
 {
   return &input_clock_change_segs[i / INPUT_CLOCK_CHANGE_SEG][i % INPUT_CLOCK_CHANGE_SEG];
@@ -478,9 +480,9 @@ static inline const input_clock_change *input_clock_change_at(int32_t i)
    control sequences below INPUT_CLOCK_SINGLE_BASE are active characters,
    their names one character. */
 typedef struct { uint32_t raised, guilty, ctx; int32_t cs, text, text_len; } input_clock_error;
-extern input_clock_error *const input_clock_errors;
-extern const int32_t input_clock_error_count;
-extern char *const input_clock_error_texts;
+extern input_clock_error *input_clock_errors;
+extern int32_t input_clock_error_count;
+extern char *input_clock_error_texts;
 #define INPUT_CLOCK_SINGLE_BASE 1114113
 #endif
 EOF2

@@ -35,8 +35,8 @@ typedef struct { uint32_t clock; int32_t p, old; uint32_t old_place; } input_clo
 /* in segments of INPUT_CLOCK_CHANGE_SEG: the change i at
    input_clock_change_at(i) */
 #define INPUT_CLOCK_CHANGE_SEG 65536
-extern input_clock_change *const *const input_clock_change_segs;
-extern const int32_t input_clock_change_count;
+extern input_clock_change **input_clock_change_segs;
+extern int32_t input_clock_change_count;
 static inline const input_clock_change *input_clock_change_at(int32_t i)
 {
   return &input_clock_change_segs[i / INPUT_CLOCK_CHANGE_SEG][i % INPUT_CLOCK_CHANGE_SEG];
