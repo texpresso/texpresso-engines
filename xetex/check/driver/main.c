@@ -883,6 +883,13 @@ static bool validate_format(void)
   if (!path || access(path, R_OK) != 0)
     return 0;
 
+  // A format older than this engine may come from another one (of another
+  // version, or of the same version and another layout): dumped again
+  struct stat fmt, exe;
+  if (stat(path, &fmt) == 0 && stat("/proc/self/exe", &exe) == 0 &&
+      exe.st_mtime >= fmt.st_mtime)
+    return 0;
+
   path = format_path(".deps");
   if (!path)
     return 0;
