@@ -30,8 +30,15 @@ int32_t input_clock_cs_text(int32_t p, int32_t *text, int32_t max);
    with the value it replaces (p >= 0: a control sequence, its kind and
    place; p = -1 - c: the catcode of c) */
 typedef struct { uint32_t clock; int32_t p, old; uint32_t old_place; } input_clock_change;
-extern input_clock_change *const input_clock_changes;
+/* in segments of INPUT_CLOCK_CHANGE_SEG: the change i at
+   input_clock_change_at(i) */
+#define INPUT_CLOCK_CHANGE_SEG 65536
+extern input_clock_change *const *const input_clock_change_segs;
 extern const int32_t input_clock_change_count;
+static inline const input_clock_change *input_clock_change_at(int32_t i)
+{
+  return &input_clock_change_segs[i / INPUT_CLOCK_CHANGE_SEG][i % INPUT_CLOCK_CHANGE_SEG];
+}
 /* The errors, by index: the message (text_len bytes of UTF-8 at text in
    input_clock_error_texts), the place being read in a file (raised), the
    control sequence at fault (cs, 0 if a character token or none) and the

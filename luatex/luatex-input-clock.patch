@@ -243,7 +243,7 @@ diff -ruN a/luatexdir/tex/expand.c b/luatexdir/tex/expand.c
 diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
 --- a/luatexdir/tex/inputstack.c	2026-11-13 21:58:56.333471645 +0900
 +++ b/luatexdir/tex/inputstack.c	2026-11-13 22:30:50.068311434 +0900
-@@ -37,6 +37,969 @@
+@@ -37,6 +37,1017 @@
  
  in_state_record cur_input;
  
@@ -838,24 +838,69 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
 +    sequence |p|, |p >= 0|: its kind and place, see |input_clock_cs_place|;
 +    of the catcode of a character |c| in the current table, |p = -1 - c|: the
 +    catcode). The state at a clock is the current one, with the first change
-+    after it of each entry undone. State of the compartment.
++    after it of each entry undone. State of the compartment. A change of
++    an entry already changed at the same clock is not kept: only the first
++    change after a clock counts, and that one replaced the older value. The
++    changes are in segments of |INPUT_CLOCK_CHANGE_SEG| entries (no large
++    block to grow).
 +
 +*/
 +
-+input_clock_change *input_clock_changes = NULL;
++input_clock_change **input_clock_change_segs = NULL;
 +int input_clock_change_count = 0;
-+static int input_clock_change_cap = 0;
++static int input_clock_change_seg_cap = 0;
++
++/*tex
++    The clock + 1 of the last change kept of each entry (0: none), by
++    |input_clock_change_slot|: the catcodes first, then the control
++    sequences from |hash_base|, then those after |eqtb_size|.
++*/
++
++static unsigned int *input_clock_change_last = NULL;
++static int input_clock_change_slots = 0;
++
++#define INPUT_CLOCK_CHARS 0x110000
++
++static int input_clock_change_slot(int p)
++{
++    if (p < 0)
++        return -1 - p;
++    if (p < frozen_control_sequence)
++        return INPUT_CLOCK_CHARS + (p - hash_base);
++    return INPUT_CLOCK_CHARS + (frozen_control_sequence - hash_base) + (p - eqtb_size - 1);
++}
++
++/*tex A new change of the entry |p|, or |NULL| if it changed at this clock already: */
 +
 +static input_clock_change *input_clock_change_new(int p)
 +{
-+    if (input_clock_change_count == input_clock_change_cap) {
-+        input_clock_change_cap = input_clock_change_cap ? 2 * input_clock_change_cap : 4096;
-+        input_clock_changes = xrealloc(input_clock_changes,
-+            (unsigned) input_clock_change_cap * sizeof *input_clock_changes);
++    input_clock_change *c;
++    int s, i;
++    if (input_clock_change_last == NULL) {
++        input_clock_change_slots = input_clock_change_slot(eqtb_top > eqtb_size ? eqtb_top : eqtb_size) + 1;
++        input_clock_change_last = xcalloc((unsigned) input_clock_change_slots, sizeof *input_clock_change_last);
 +    }
-+    input_clock_changes[input_clock_change_count].clock = input_clock;
-+    input_clock_changes[input_clock_change_count].p = p;
-+    return &input_clock_changes[input_clock_change_count++];
++    s = input_clock_change_slot(p);
++    if (s < input_clock_change_slots) {
++        if (input_clock_change_last[s] == input_clock + 1)
++            return NULL;
++        input_clock_change_last[s] = input_clock + 1;
++    }
++    i = input_clock_change_count;
++    if ((i & (INPUT_CLOCK_CHANGE_SEG - 1)) == 0) {
++        int k = i / INPUT_CLOCK_CHANGE_SEG;
++        if (k == input_clock_change_seg_cap) {
++            input_clock_change_seg_cap = input_clock_change_seg_cap ? 2 * input_clock_change_seg_cap : 64;
++            input_clock_change_segs = xrealloc(input_clock_change_segs,
++                (unsigned) input_clock_change_seg_cap * sizeof *input_clock_change_segs);
++        }
++        input_clock_change_segs[k] = xmalloc(INPUT_CLOCK_CHANGE_SEG * sizeof **input_clock_change_segs);
++    }
++    c = &input_clock_change_segs[i / INPUT_CLOCK_CHANGE_SEG][i & (INPUT_CLOCK_CHANGE_SEG - 1)];
++    input_clock_change_count = i + 1;
++    c->clock = input_clock;
++    c->p = p;
++    return c;
 +}
 +
 +/*tex Before a change of |eqtb[p]|: */
@@ -865,7 +910,8 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
 +    input_clock_change *c;
 +    if ((p >= hash_base && p < frozen_control_sequence) || p > eqtb_size) {
 +        c = input_clock_change_new(p);
-+        c->old_place = input_clock_cs_place(p, &c->old);
++        if (c != NULL)
++            c->old_place = input_clock_cs_place(p, &c->old);
 +    }
 +}
 +
@@ -876,8 +922,10 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
 +    input_clock_change *x;
 +    if (h == cat_code_table_par) {
 +        x = input_clock_change_new(-1 - c);
-+        x->old = old;
-+        x->old_place = 0;
++        if (x != NULL) {
++            x->old = old;
++            x->old_place = 0;
++        }
 +    }
 +}
 +
@@ -1198,8 +1246,8 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
 +            fprintf(f, "%X%s", (unsigned) name[k], k + 1 < n ? "," : "\n");
 +    }
 +    for (i = 0; i < input_clock_change_count; i++)
-+        fprintf(f, "x %u %d %d %u\n", input_clock_changes[i].clock, input_clock_changes[i].p,
-+            input_clock_changes[i].old, input_clock_changes[i].old_place);
++        fprintf(f, "x %u %d %d %u\n", input_clock_change_at(i)->clock, input_clock_change_at(i)->p,
++            input_clock_change_at(i)->old, input_clock_change_at(i)->old_place);
 +    for (i = 0; i < input_clock_error_count; i++)
 +        fprintf(f, "r %u %u %u %d %.*s\n", input_clock_errors[i].raised, input_clock_errors[i].guilty,
 +            input_clock_errors[i].ctx, input_clock_errors[i].cs, input_clock_errors[i].text_len,
@@ -1213,7 +1261,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
  /*tex The number of lines in the buffer, less one: */
  
  int in_open = 0;
-@@ -516,6 +1479,8 @@
+@@ -516,6 +1527,8 @@
      istate = token_list;
      istart = p;
      token_type = (unsigned char) t;
@@ -1222,7 +1270,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
      if (t >= macro) {
          /*tex The token list starts with a reference count. */
          add_token_ref(p);
-@@ -613,6 +1578,7 @@
+@@ -613,6 +1626,7 @@
      istart = p;
      token_type = backed_up;
      iloc = p;
@@ -1230,7 +1278,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
  }
  
  /*tex
-@@ -624,8 +1590,14 @@
+@@ -624,8 +1638,14 @@
  void reinsert_token(boolean a, halfword pp)
  {
      halfword t;
@@ -1246,7 +1294,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
      if (a) {
          halfword p;
          p = get_avail();
-@@ -643,6 +1615,7 @@
+@@ -643,6 +1663,7 @@
          back_input();
      }
      cur_tok = t;
@@ -1254,7 +1302,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
  }
  
  /*tex
-@@ -677,6 +1650,49 @@
+@@ -677,6 +1698,49 @@
      line_partial = false;
      /*tex Prepare terminal input \SYNCTEX\ information. */
      synctex_tag = 0;
@@ -1304,7 +1352,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
  }
  
  /*tex
-@@ -807,6 +1823,7 @@
+@@ -807,6 +1871,7 @@
          if (sz == 1)
              sz = 2;
          r = new_node(pseudo_line_node, sz);
@@ -1312,7 +1360,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
          i = r;
          while (--sz > 1) {
              w.b0 = s[m++];
-@@ -941,6 +1958,7 @@
+@@ -941,6 +2006,7 @@
              max_buf_stack = last + 1;
          while ((last > first) && (buffer[last - 1] == ' '))
              decr(last);
@@ -1320,7 +1368,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
          flush_node(p);
      }
      return true;
-@@ -955,6 +1973,8 @@
+@@ -955,6 +2021,8 @@
  void pseudo_close(void)
  {
      halfword p;
@@ -1355,7 +1403,7 @@ diff -ruN a/luatexdir/tex/inputstack.h b/luatexdir/tex/inputstack.h
  } in_state_record;
  
  extern in_state_record *input_stack;
-@@ -56,6 +72,110 @@
+@@ -56,6 +72,114 @@
  #  define  line_catcode_table cur_input.cattable_field
  #  define  line_partial cur_input.partial_field
  
@@ -1408,8 +1456,12 @@ diff -ruN a/luatexdir/tex/inputstack.h b/luatexdir/tex/inputstack.h
 +extern int input_clock_cs_text(int p, int *text, int max);
 +extern int input_clock_catcode(int c);
 +typedef struct { unsigned int clock; int p, old; unsigned int old_place; } input_clock_change;
-+extern input_clock_change *input_clock_changes;
++/* (a segment: 1 MB) */
++#define INPUT_CLOCK_CHANGE_SEG 65536
++extern input_clock_change **input_clock_change_segs;
 +extern int input_clock_change_count;
++#define input_clock_change_at(i) \
++    (&input_clock_change_segs[(i) / INPUT_CLOCK_CHANGE_SEG][(i) % INPUT_CLOCK_CHANGE_SEG])
 +extern void input_clock_eqtb_change(int p);
 +extern void input_clock_catcode_change(int h, int c, int old);
 +typedef struct {

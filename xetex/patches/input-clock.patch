@@ -87,7 +87,7 @@ diff -ru a/engine/xetex-ini.c b/engine/xetex-ini.c
 diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
 --- a/engine/xetex-io.c	2026-11-13 18:01:19.089968453 +0900
 +++ b/engine/xetex-io.c	2026-11-13 22:30:22.067176636 +0900
-@@ -124,6 +124,826 @@
+@@ -124,6 +124,862 @@
  }
  
  
@@ -398,17 +398,37 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
 +   sequence p, p >= 0: its kind and place, see input_clock_cs_place; of
 +   the catcode of a character c, p = -1 - c: the catcode). The state at a
 +   clock is the current one, with the first change after it of each entry
-+   undone. State of the compartment. */
-+input_clock_change *input_clock_changes;
++   undone. State of the compartment. A change of an entry already changed
++   at the same clock is not kept: only the first change after a clock
++   counts, and that one replaced the older value. The changes are in
++   segments of INPUT_CLOCK_CHANGE_SEG entries (no large block to grow). */
++input_clock_change **input_clock_change_segs;
 +int32_t input_clock_change_count;
-+static int32_t input_clock_change_cap;
++static int32_t input_clock_change_seg_cap;
++/* the clock + 1 of the last change kept of each entry (0: none), by
++   input_clock_change_slot */
++static uint32_t *input_clock_change_last;
++static int32_t input_clock_change_slots;
++
++/* The slot of the entry q (as in input_clock_change.p) in
++   input_clock_change_last: the catcodes first, then the control sequences
++   from HASH_BASE, then those after EQTB_SIZE */
++static int32_t
++input_clock_change_slot(int32_t q)
++{
++    if (q < 0)
++        return -1 - q;
++    if (q < FROZEN_CONTROL_SEQUENCE)
++        return (LC_CODE_BASE - CAT_CODE_BASE) + (q - HASH_BASE);
++    return (LC_CODE_BASE - CAT_CODE_BASE) + (FROZEN_CONTROL_SEQUENCE - HASH_BASE) + (q - EQTB_SIZE - 1);
++}
 +
 +/* Before a change of eqtb[p] */
 +void
 +input_clock_eqtb_change(int32_t p)
 +{
 +    input_clock_change *c;
-+    int32_t q;
++    int32_t q, s, i;
 +
 +    if (p >= CAT_CODE_BASE && p < LC_CODE_BASE)
 +        q = -1 - (p - CAT_CODE_BASE);
@@ -416,12 +436,28 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
 +        q = p;
 +    else
 +        return;
-+    if (input_clock_change_count == input_clock_change_cap) {
-+        input_clock_change_cap = input_clock_change_cap ? 2 * input_clock_change_cap : 4096;
-+        input_clock_changes = xrealloc(input_clock_changes,
-+                                       input_clock_change_cap * sizeof *input_clock_changes);
++    if (!input_clock_change_last) {
++        input_clock_change_slots = input_clock_change_slot(eqtb_top > EQTB_SIZE ? eqtb_top : EQTB_SIZE) + 1;
++        input_clock_change_last = xcalloc(input_clock_change_slots, sizeof *input_clock_change_last);
 +    }
-+    c = &input_clock_changes[input_clock_change_count++];
++    s = input_clock_change_slot(q);
++    if (s < input_clock_change_slots) {
++        if (input_clock_change_last[s] == input_clock + 1)
++            return;
++        input_clock_change_last[s] = input_clock + 1;
++    }
++    i = input_clock_change_count;
++    if ((i & (INPUT_CLOCK_CHANGE_SEG - 1)) == 0) {
++        int32_t k = i / INPUT_CLOCK_CHANGE_SEG;
++        if (k == input_clock_change_seg_cap) {
++            input_clock_change_seg_cap = input_clock_change_seg_cap ? 2 * input_clock_change_seg_cap : 64;
++            input_clock_change_segs = xrealloc(input_clock_change_segs,
++                                               input_clock_change_seg_cap * sizeof *input_clock_change_segs);
++        }
++        input_clock_change_segs[k] = xmalloc(INPUT_CLOCK_CHANGE_SEG * sizeof **input_clock_change_segs);
++    }
++    c = &input_clock_change_segs[i / INPUT_CLOCK_CHANGE_SEG][i & (INPUT_CLOCK_CHANGE_SEG - 1)];
++    input_clock_change_count = i + 1;
 +    c->clock = input_clock;
 +    c->p = q;
 +    if (q < 0) {
@@ -914,7 +950,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
  int
  u_open_in(UFILE **f, int32_t filefmt, const char *fopen_mode, int32_t mode, int32_t encodingData)
  {
-@@ -140,11 +960,15 @@
+@@ -140,11 +996,15 @@
      (*f)->savedChar = -1;
      (*f)->skipNextLF = 0;
      (*f)->handle = handle;
@@ -932,7 +968,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
  
          if (B1 == 0xfe && B2 == 0xff)
              mode = UTF16BE;
-@@ -152,18 +976,18 @@
+@@ -152,18 +1012,18 @@
              mode = UTF16LE;
          else if (B1 == 0 && B2 != 0) {
              mode = UTF16BE;
@@ -955,7 +991,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
              mode = UTF8;
          }
      }
-@@ -229,6 +1053,7 @@
+@@ -229,6 +1089,7 @@
          /* NULL 'handle' means this: */
          _tt_abort ("reads from synthetic \"terminal\" file #0 should never happen");
  
@@ -963,7 +999,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
      last = first;
  
      if (f->encodingMode == ICUMAPPING) {
-@@ -241,21 +1066,23 @@
+@@ -241,21 +1102,23 @@
              byteBuffer = xmalloc(buf_size + 1);
  
          /* Recognize either LF or CR as a line terminator; skip initial LF if prev line ended with CR.  */
@@ -991,7 +1027,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
  
          if (i != EOF && i != '\n' && i != '\r')
              buffer_overflow();
-@@ -295,7 +1122,7 @@
+@@ -295,7 +1158,7 @@
          if (f->skipNextLF) {
              f->skipNextLF = 0;
              if (i == '\n')
@@ -1000,7 +1036,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
          }
  
          switch (norm) {
-@@ -311,8 +1138,10 @@
+@@ -311,8 +1174,10 @@
                      while (tmpLen < buf_size && (i = get_uni_c(f)) != EOF && i != '\n' && i != '\r')
                          utf32Buf[tmpLen++] = i;
  
@@ -1012,7 +1048,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
  
                  /* We didn't get the whole line because our buffer was too small.  */
                  if (i != EOF && i != '\n' && i != '\r')
-@@ -327,8 +1156,10 @@
+@@ -327,8 +1192,10 @@
                      while (last < buf_size && (i = get_uni_c(f)) != EOF && i != '\n' && i != '\r')
                          buffer[last++] = i;
  
@@ -1024,7 +1060,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
  
                  /* We didn't get the whole line because our buffer was too small.  */
                  if (i != EOF && i != '\n' && i != '\r')
-@@ -350,6 +1181,8 @@
+@@ -350,6 +1217,8 @@
      while (last > first && IS_SPC_OR_EOL(buffer[last - 1]))
          --last;
  
@@ -1033,7 +1069,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
      return true;
  }
  
-@@ -384,25 +1217,25 @@
+@@ -384,25 +1253,25 @@
  
      switch (f->encodingMode) {
          case UTF8:
@@ -1063,7 +1099,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
                      if (c < 0x80 || c >= 0xC0)
                          goto bad_utf8;
                      rval <<= 6;
-@@ -412,7 +1245,7 @@
+@@ -412,7 +1281,7 @@
  
                  bad_utf8:
                      if (c != EOF)
@@ -1072,7 +1108,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
                  case 5:
                  case 4:
                      bad_utf8_warning();
-@@ -429,14 +1262,14 @@
+@@ -429,14 +1298,14 @@
              break;
  
          case UTF16BE:
@@ -1091,7 +1127,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
                      if (lo >= 0xdc00 && lo <= 0xdfff)
                          rval = 0x10000 + (rval - 0xd800) * 0x400 + (lo - 0xdc00);
                      else {
-@@ -449,12 +1282,12 @@
+@@ -449,12 +1318,12 @@
              break;
  
          case UTF16LE:
@@ -1108,7 +1144,7 @@ diff -ru a/engine/xetex-io.c b/engine/xetex-io.c
                      if (lo >= 0xdc00 && lo <= 0xdfff)
                          rval = 0x10000 + (rval - 0xd800) * 0x400 + (lo - 0xdc00);
                      else {
-@@ -467,7 +1300,7 @@
+@@ -467,7 +1336,7 @@
              break;
  
          case RAW:
@@ -2111,7 +2147,7 @@ diff -ru a/engine/xetex-xetexd.h b/engine/xetex-xetexd.h
  } input_state_t;
  
  /* Functions originating in texmfmp.c */
-@@ -497,6 +537,81 @@
+@@ -497,6 +537,83 @@
  extern int32_t input_ptr;
  extern int32_t max_in_stack;
  extern input_state_t cur_input;
@@ -2152,7 +2188,9 @@ diff -ru a/engine/xetex-xetexd.h b/engine/xetex-xetexd.h
 +int32_t input_clock_cs_name(int32_t p, int32_t *name, int32_t max);
 +int32_t input_clock_catcode(int32_t c);
 +typedef struct { uint32_t clock; int32_t p, old; uint32_t old_place; } input_clock_change;
-+extern input_clock_change *input_clock_changes;
++/* (a segment: 1 MB) */
++#define INPUT_CLOCK_CHANGE_SEG 65536
++extern input_clock_change **input_clock_change_segs;
 +extern int32_t input_clock_change_count;
 +void input_clock_eqtb_change(int32_t p);
 +int32_t input_clock_cs_text(int32_t p, int32_t *text, int32_t max);
@@ -2193,7 +2231,7 @@ diff -ru a/engine/xetex-xetexd.h b/engine/xetex-xetexd.h
  extern int32_t in_open;
  extern int32_t open_parens;
  extern UFILE **input_file;
-@@ -612,7 +727,7 @@
+@@ -612,7 +729,7 @@
  extern scaled_t active_width[7];
  extern int32_t hc[4099];
  extern internal_font_number hf;
@@ -2202,7 +2240,7 @@ diff -ru a/engine/xetex-xetexd.h b/engine/xetex-xetexd.h
  extern unsigned char cur_lang;
  extern int32_t max_hyph_char;
  extern unsigned char hyf[4097];
-@@ -680,6 +795,9 @@
+@@ -680,6 +797,9 @@
  extern bool ins_disc;
  extern int32_t cur_box;
  extern int32_t after_token;
