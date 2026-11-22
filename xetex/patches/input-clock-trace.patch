@@ -1,7 +1,7 @@
 diff -ru b/engine/xetex-io.c c/engine/xetex-io.c
---- b/engine/xetex-io.c	2026-11-09 09:41:18.770491028 +0900
-+++ c/engine/xetex-io.c	2026-11-09 09:41:18.770544281 +0900
-@@ -177,6 +177,28 @@
+--- b/engine/xetex-io.c	2026-11-22 16:35:27.265220017 +0900
++++ c/engine/xetex-io.c	2026-11-22 16:57:49.643625891 +0900
+@@ -178,6 +178,28 @@
          e->k = -1;
      return tag;
  }
@@ -30,7 +30,7 @@ diff -ru b/engine/xetex-io.c c/engine/xetex-io.c
  input_clock_entry *input_clock_log;
  int32_t input_clock_log_len, input_clock_log_cap;
  char **input_clock_files;
-@@ -243,6 +265,8 @@
+@@ -282,6 +304,8 @@
      input_clock_calls[i].parent = parent;
      input_clock_calls[i].tag = tag;
      input_clock_call_hash[h] = i;
@@ -39,7 +39,7 @@ diff -ru b/engine/xetex-io.c c/engine/xetex-io.c
      return i;
  }
  
-@@ -638,6 +662,9 @@
+@@ -705,6 +729,9 @@
      e->file = file;
      e->offset = offset;
      e->parent = cur_input.clock_parent;
@@ -49,7 +49,7 @@ diff -ru b/engine/xetex-io.c c/engine/xetex-io.c
  }
  
  /* The line of buffer[first..last), of [bytes] from [offset] in [file]
-@@ -675,6 +702,9 @@
+@@ -750,6 +777,9 @@
          if (pos < size)
              input_clock_push(input_clock + (uint32_t)pos, file, offset + pos);
      }
@@ -58,8 +58,8 @@ diff -ru b/engine/xetex-io.c c/engine/xetex-io.c
 +                (unsigned long long)offset, (unsigned long long)bytes, (unsigned long long)n);
      cur_input.line_base = input_clock;
      cur_input.reduced_by = 0;
-     input_clock += size;
-@@ -861,6 +891,9 @@
+     cur_input.wide = wide;
+@@ -945,6 +975,9 @@
      (*f)->serial = input_clock_file_count;
      input_clock_files = xrealloc(input_clock_files, (input_clock_file_count + 1) * sizeof *input_clock_files);
      input_clock_files[input_clock_file_count++] = xstrdup(name_of_file);
@@ -70,28 +70,36 @@ diff -ru b/engine/xetex-io.c c/engine/xetex-io.c
      if (mode == AUTO) {
          /* sniff encoding form */
 diff -ru b/engine/xetex-shipout.c c/engine/xetex-shipout.c
---- b/engine/xetex-shipout.c	2026-11-08 21:56:19.404219219 +0900
-+++ c/engine/xetex-shipout.c	2026-11-09 04:57:18.955296532 +0900
-@@ -90,6 +90,15 @@
-     for (i = 0; i < len; i = j, n++)
-         for (j = i + 1; j < len && NATIVE_NODE_tag(p, j) == NATIVE_NODE_tag(p, j - 1) + 1; j++)
-             ;
+--- b/engine/xetex-shipout.c	2026-11-22 16:36:12.102664380 +0900
++++ c/engine/xetex-shipout.c	2026-11-22 16:57:59.566874298 +0900
+@@ -125,6 +125,23 @@
+ {
+     int32_t count = NATIVE_NODE_glyph_count(p), g, h, n = 0;
+ 
 +    {
 +        extern FILE *input_clock_trace;
++        int32_t len = NATIVE_NODE_length(p), i;
 +        if (input_clock_trace) {
 +            fprintf(input_clock_trace, "o %u %d", NATIVE_NODE_place(p).b32.s1, len);
 +            for (i = 0; i < len; i++)
 +                fprintf(input_clock_trace, " %u:%u", NATIVE_NODE_text(p)[i], NATIVE_NODE_tag(p, i));
 +            fprintf(input_clock_trace, "\n");
++            /* (the tags of the glyphs, when the operation gives them) */
++            if (!(count == len || NATIVE_NODE_glyph_info_ptr(p) == NULL || len == 0)) {
++                fprintf(input_clock_trace, "g %d", count);
++                for (g = 0; g < count; g++)
++                    fprintf(input_clock_trace, " %u", glyph_tag(p, g));
++                fprintf(input_clock_trace, "\n");
++            }
 +        }
 +    }
-     dvi_out(250);
-     dvi_four(NATIVE_NODE_place(p).b32.s1);
-     dvi_two(n);
+     if (count == NATIVE_NODE_length(p) || NATIVE_NODE_glyph_info_ptr(p) == NULL || NATIVE_NODE_length(p) == 0) {
+         dvi_tags(p);
+         return;
 diff -ru b/engine/xetex-xetex0.c c/engine/xetex-xetex0.c
---- b/engine/xetex-xetex0.c	2026-11-09 08:55:40.617074638 +0900
-+++ c/engine/xetex-xetex0.c	2026-11-09 08:55:40.627139400 +0900
-@@ -5227,6 +5227,8 @@
+--- b/engine/xetex-xetex0.c	2026-11-22 16:35:27.267046420 +0900
++++ c/engine/xetex-xetex0.c	2026-11-22 16:57:49.643998714 +0900
+@@ -5260,6 +5260,8 @@
              cur_ctx = cur_input.ctx;
              cur_placed = true;
  #endif
@@ -100,7 +108,7 @@ diff -ru b/engine/xetex-xetex0.c c/engine/xetex-xetex0.c
              cur_chr = buffer[cur_input.loc];
              cur_input.loc++;
  
-@@ -5671,6 +5673,8 @@
+@@ -5714,6 +5716,8 @@
              t = (t / MAX_CHAR_VAL == LETTER ? LETTER : OTHER_CHAR) * MAX_CHAR_VAL + (cur_input.name - ACTIVE_BASE);
          }
  #endif
@@ -109,7 +117,7 @@ diff -ru b/engine/xetex-xetex0.c c/engine/xetex-xetex0.c
          cur_input.loc = LLIST_link(cur_input.loc);
  
          if (t >= CS_TOKEN_FLAG) {
-@@ -5765,6 +5769,14 @@
+@@ -5810,6 +5814,14 @@
      save_scanner_status = scanner_status;
      save_warning_index = warning_index;
      warning_index = cur_cs;
@@ -125,11 +133,11 @@ diff -ru b/engine/xetex-xetex0.c c/engine/xetex-xetex0.c
      /* the call: where the name was read, in the caller of the macros it
         ends (a tail call, whose level is ended before this one begins) */
 diff -ru b/engine/xetex-xetexd.h c/engine/xetex-xetexd.h
---- b/engine/xetex-xetexd.h	2026-11-09 05:20:37.930027275 +0900
-+++ c/engine/xetex-xetexd.h	2026-11-09 05:20:37.947721561 +0900
-@@ -541,6 +541,8 @@
- typedef struct { pool_pointer k; uint32_t tag; UTF16_code c; } input_clock_pool_char;
- void input_clock_pool_put(pool_pointer k, UTF16_code c);
+--- b/engine/xetex-xetexd.h	2026-11-22 16:35:27.268004636 +0900
++++ c/engine/xetex-xetexd.h	2026-11-22 16:57:49.645166444 +0900
+@@ -558,6 +558,8 @@
+     return c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+ }
  uint32_t input_clock_pool_take(pool_pointer k);
 +#include <stdio.h>
 +extern FILE *input_clock_trace;

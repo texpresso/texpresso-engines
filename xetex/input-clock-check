@@ -18,10 +18,15 @@ if len(sys.argv) < 3:
     sys.exit(__doc__.split('\n\n')[1])
 trace, dirs = sys.argv[1], sys.argv[2:]
 files, log, lines, tokens, listed, calls, ctxs, nodes = {}, [], [], [], [], [], {0: (0, 0)}, []
+glyphs = {}  # (the tags of the glyphs of a word, by its index in nodes)
 for r in open(trace, encoding='utf-8', errors='surrogateescape'):
     if r[0] == 'o':
         _, ctx, n, *units = r.split()
         nodes.append((int(ctx), [tuple(map(int, x.split(':'))) for x in units]))
+        continue
+    if r[0] == 'g':
+        _, n, *tags = r.split()
+        glyphs[len(nodes) - 1] = [int(x) for x in tags]
         continue
     k, *a = r.rstrip('\n').split(' ', 2 if r[0] == 'f' else 4 if r[0] == 'm' else 5)
     if k == 'f': files[int(a[0])] = a[1]
@@ -251,7 +256,9 @@ if calls and len(ctxs) > 1:
 # word shipped out is tagged with the place of its character (a character
 # mapped by the font, as -- to an en dash, with the first it replaces);
 # the operations 250 of the .xdv (NAME.xdv in a DIR) give the
-# same runs, in the same order
+# same runs, in the same order; for a word whose glyphs are not its
+# characters one to one (a ligature), the runs of the tags of its glyphs
+# (the g lines: the tag of the cluster of each glyph)
 if nodes:
     c = {'char': 0, 'eol': 0, 'other': 0, 'zero': 0, 'pseudo': 0, 'none': 0}
     samples = []
@@ -285,13 +292,13 @@ if nodes:
         # (the operations that open a run of tags for the characters of TFM
         # fonts, context 0 and a run of length 0, are not native words)
         out = [l for l in out if not re.fullmatch(r'0 \d+:0\s*', l)]
-        def runs(units):
+        def runs(tags):
             rs = []
-            for _, tag in units:
+            for tag in tags:
                 if rs and tag == rs[-1][0] + rs[-1][1]: rs[-1][1] += 1
                 else: rs.append([tag, 1])
             return ' '.join('%d:%d' % tuple(r) for r in rs)
-        want = ['%d %s' % (ctx, runs(u)) for ctx, u in nodes]
+        want = ['%d %s' % (ctx, runs(glyphs.get(k, [t for _, t in u]))) for k, (ctx, u) in enumerate(nodes)]
         if [l.rstrip() for l in out] != [w.rstrip() for w in want]:
             bad += 1
             k = next((k for k, (a, b) in enumerate(zip(out, want)) if a.rstrip() != b.rstrip()), min(len(out), len(want)))
