@@ -142,6 +142,7 @@ int layoutChars(XeTeXLayoutEngine engine, uint16_t* chars, int32_t offset, int32
                         bool rightToLeft);
 
 void getGlyphs(XeTeXLayoutEngine engine, uint32_t* glyphs);
+void getGlyphClusters(XeTeXLayoutEngine engine, uint32_t* clusters);
 void getGlyphAdvances(XeTeXLayoutEngine engine, float *advances);
 void getGlyphPositions(XeTeXLayoutEngine engine, FloatPoint* positions);
 

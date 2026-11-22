@@ -860,6 +860,19 @@ getGlyphs(XeTeXLayoutEngine engine, uint32_t glyphs[])
         glyphs[i] = hbGlyphs[i].codepoint;
 }
 
+/* The cluster of each glyph: the index in the text of the first of the
+   characters it was made from (TeXpresso's input clock: the places of the
+   glyphs after a ligature) */
+void
+getGlyphClusters(XeTeXLayoutEngine engine, uint32_t clusters[])
+{
+    int glyphCount = hb_buffer_get_length(engine->hbBuffer);
+    hb_glyph_info_t *hbGlyphs = hb_buffer_get_glyph_infos(engine->hbBuffer, NULL);
+
+    for (int i = 0; i < glyphCount; i++)
+        clusters[i] = hbGlyphs[i].cluster;
+}
+
 void
 getGlyphAdvances(XeTeXLayoutEngine engine, float advances[])
 {

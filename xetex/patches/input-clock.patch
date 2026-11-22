@@ -1,3 +1,15 @@
+diff -ru a/engine/xetex-constants.h b/engine/xetex-constants.h
+--- a/engine/xetex-constants.h	2026-11-22 16:36:20.877255306 +0900
++++ b/engine/xetex-constants.h	2026-11-22 16:35:45.752429780 +0900
+@@ -301,7 +301,7 @@
+ #define SUP_MARK 7
+ #define VAR_FAM_CLASS 7
+ #define SUBSCRIPTTOPMAX 9
+-#define NATIVE_GLYPH_INFO_SIZE 10
++#define NATIVE_GLYPH_INFO_SIZE 12 /* as native_glyph_info_size (xetex-ext.h) */
+ #define CARRIAGE_RETURN 13
+ #define SUPERSCRIPTBOTTOMMIN 13
+ #define TOTAL_MATHEX_PARAMS 13
 diff -ru a/engine/xetex-errors.c b/engine/xetex-errors.c
 --- a/engine/xetex-errors.c	2026-11-13 18:01:19.089790798 +0900
 +++ b/engine/xetex-errors.c	2026-11-13 18:01:19.098854905 +0900
@@ -9,6 +21,108 @@ diff -ru a/engine/xetex-errors.c b/engine/xetex-errors.c
      print_char('.');
      show_context();
      if (halt_on_error_p) {
+diff -ru a/engine/xetex-ext.c b/engine/xetex-ext.c
+--- a/engine/xetex-ext.c	2026-11-22 16:36:20.877314169 +0900
++++ b/engine/xetex-ext.c	2026-11-22 16:36:02.645972394 +0900
+@@ -1566,6 +1566,7 @@
+ 
+         FixedPoint* locations = NULL;
+         uint16_t* glyphIDs;
++        uint16_t* clusterIDs;
+         Fixed* glyphAdvances = NULL;
+         int totalGlyphCount = 0;
+ 
+@@ -1576,6 +1577,7 @@
+         static FloatPoint* positions = 0;
+         static float* advances = 0;
+         static uint32_t* glyphs = 0;
++        static uint32_t* clusters = 0;
+ 
+         UBiDi* pBiDi = ubidi_open();
+ 
+@@ -1602,6 +1604,7 @@
+                 glyph_info = xcalloc(totalGlyphCount, native_glyph_info_size);
+                 locations = (FixedPoint*)glyph_info;
+                 glyphIDs = (uint16_t*)(locations + totalGlyphCount);
++                clusterIDs = glyphIDs + totalGlyphCount;
+                 glyphAdvances = xcalloc(totalGlyphCount, sizeof(Fixed));
+                 totalGlyphCount = 0;
+ 
+@@ -1613,15 +1616,18 @@
+                                             (dir == UBIDI_RTL));
+ 
+                     glyphs = xcalloc(nGlyphs, sizeof(uint32_t));
++                    clusters = xcalloc(nGlyphs, sizeof(uint32_t));
+                     positions = xcalloc(nGlyphs + 1, sizeof(FloatPoint));
+                     advances = xcalloc(nGlyphs, sizeof(float));
+ 
+                     getGlyphs(engine, glyphs);
++                    getGlyphClusters(engine, clusters);
+                     getGlyphAdvances(engine, advances);
+                     getGlyphPositions(engine, positions);
+ 
+                     for (i = 0; i < nGlyphs; ++i) {
+                         glyphIDs[totalGlyphCount] = glyphs[i];
++                        clusterIDs[totalGlyphCount] = clusters[i];
+                         locations[totalGlyphCount].x = D2Fix(positions[i].x + x);
+                         locations[totalGlyphCount].y = D2Fix(positions[i].y + y);
+                         glyphAdvances[totalGlyphCount] = D2Fix(advances[i]);
+@@ -1631,6 +1637,7 @@
+                     y += positions[nGlyphs].y;
+ 
+                     free(glyphs);
++                    free(clusters);
+                     free(positions);
+                     free(advances);
+                 }
+@@ -1645,10 +1652,12 @@
+             totalGlyphCount = layoutChars(engine, txtPtr, 0, txtLen, txtLen, (dir == UBIDI_RTL));
+ 
+             glyphs = xcalloc(totalGlyphCount, sizeof(uint32_t));
++            clusters = xcalloc(totalGlyphCount, sizeof(uint32_t));
+             positions = xcalloc(totalGlyphCount + 1, sizeof(FloatPoint));
+             advances = xcalloc(totalGlyphCount, sizeof(float));
+ 
+             getGlyphs(engine, glyphs);
++            getGlyphClusters(engine, clusters);
+             getGlyphAdvances(engine, advances);
+             getGlyphPositions(engine, positions);
+ 
+@@ -1657,9 +1666,11 @@
+                 glyph_info = xcalloc(totalGlyphCount, native_glyph_info_size);
+                 locations = (FixedPoint*)glyph_info;
+                 glyphIDs = (uint16_t*)(locations + totalGlyphCount);
++                clusterIDs = glyphIDs + totalGlyphCount;
+                 glyphAdvances = xcalloc(totalGlyphCount, sizeof(Fixed));
+                 for (i = 0; i < totalGlyphCount; ++i) {
+                     glyphIDs[i] = glyphs[i];
++                    clusterIDs[i] = clusters[i];
+                     glyphAdvances[i] = D2Fix(advances[i]);
+                     locations[i].x = D2Fix(positions[i].x);
+                     locations[i].y = D2Fix(positions[i].y);
+@@ -1672,6 +1683,7 @@
+             native_glyph_info_ptr(node) = glyph_info;
+ 
+             free(glyphs);
++            free(clusters);
+             free(positions);
+             free(advances);
+         }
+diff -ru a/engine/xetex-ext.h b/engine/xetex-ext.h
+--- a/engine/xetex-ext.h	2026-11-22 16:36:20.877340591 +0900
++++ b/engine/xetex-ext.h	2026-11-22 16:36:12.101366732 +0900
+@@ -89,7 +89,10 @@
+ #define native_font(node)           node[native_info_offset].b16.s2
+ #define native_glyph_count(node)    node[native_info_offset].b16.s0
+ #define native_glyph_info_ptr(node) node[native_glyph_info_offset].ptr
+-#define native_glyph_info_size      10 /* info for each glyph is location (FixedPoint) + glyph ID (uint16_t) */
++/* info for each glyph is location (FixedPoint) + glyph ID (uint16_t) + the
++   cluster of the glyph (uint16_t: the first UTF-16 unit of the text it was
++   made from, for the input clock: the place of a glyph after a ligature) */
++#define native_glyph_info_size      12
+ 
+ #define native_glyph(p) native_length(p) /* glyph ID field in a glyph_node */
+ 
 diff -ru a/engine/xetex-ini.c b/engine/xetex-ini.c
 --- a/engine/xetex-ini.c	2026-11-13 18:01:19.089920626 +0900
 +++ b/engine/xetex-ini.c	2026-11-13 21:59:59.476185051 +0900
@@ -1248,7 +1362,7 @@ diff -ru a/engine/xetex-output.c b/engine/xetex-output.c
 diff -ru a/engine/xetex-shipout.c b/engine/xetex-shipout.c
 --- a/engine/xetex-shipout.c	2026-11-13 18:01:19.090355899 +0900
 +++ b/engine/xetex-shipout.c	2026-11-13 19:40:57.856003105 +0900
-@@ -77,6 +77,71 @@
+@@ -77,6 +77,112 @@
          dvi_swap();
  }
  
@@ -1274,6 +1388,47 @@ diff -ru a/engine/xetex-shipout.c b/engine/xetex-shipout.c
 +            ;
 +        dvi_four(NATIVE_NODE_tag(p, i));
 +        dvi_two(j - i);
++    }
++}
++
++/* The tags of the glyphs of the native word [p], one each, for a word whose
++   glyphs are not its characters one to one (a ligature, a decomposition, a
++   reordering): the tag of the first character of the cluster of the glyph
++   (HarfBuzz's), in runs as dvi_tags. A reader matches the glyphs to the
++   tags one to one when they are as many: a glyph after "ffi" is at its own
++   character, not at the one before (as when they were matched in
++   proportion) */
++static uint32_t
++glyph_tag(int32_t p, int32_t g)
++{
++    /* (after the locations, 8 bytes each, and the glyph IDs, 2) */
++    int32_t count = NATIVE_NODE_glyph_count(p);
++    uint16_t *clusters = (uint16_t *) ((char *) NATIVE_NODE_glyph_info_ptr(p) + 10 * count);
++    int32_t c = clusters[g];
++
++    return NATIVE_NODE_tag(p, c < NATIVE_NODE_length(p) ? c : NATIVE_NODE_length(p) - 1);
++}
++
++static void
++dvi_glyph_tags(int32_t p)
++{
++    int32_t count = NATIVE_NODE_glyph_count(p), g, h, n = 0;
++
++    if (count == NATIVE_NODE_length(p) || NATIVE_NODE_glyph_info_ptr(p) == NULL || NATIVE_NODE_length(p) == 0) {
++        dvi_tags(p);
++        return;
++    }
++    for (g = 0; g < count; g = h, n++)
++        for (h = g + 1; h < count && glyph_tag(p, h) == glyph_tag(p, h - 1) + 1; h++)
++            ;
++    dvi_out(250);
++    dvi_four(NATIVE_NODE_place(p).b32.s1);
++    dvi_two(n);
++    for (g = 0; g < count; g = h) {
++        for (h = g + 1; h < count && glyph_tag(p, h) == glyph_tag(p, h - 1) + 1; h++)
++            ;
++        dvi_four(glyph_tag(p, g));
++        dvi_two(h - g);
 +    }
 +}
 +
@@ -1320,7 +1475,7 @@ diff -ru a/engine/xetex-shipout.c b/engine/xetex-shipout.c
  
  /*660: output the box `p` */
  void
-@@ -90,6 +155,9 @@
+@@ -90,6 +196,9 @@
      const char *output_comment = "tectonic";
  
      synctex_sheet(INTPAR(mag));
@@ -1330,7 +1485,7 @@ diff -ru a/engine/xetex-shipout.c b/engine/xetex-shipout.c
  
      if (job_name == 0)
          open_log_file();
-@@ -485,6 +553,7 @@
+@@ -485,6 +594,7 @@
                          }
  
                          q = new_native_word_node(NATIVE_NODE_font(r), cur_length());
@@ -1338,7 +1493,7 @@ diff -ru a/engine/xetex-shipout.c b/engine/xetex-shipout.c
                          NODE_subtype(q) = NODE_subtype(r);
  
                          for (j = 0; j < cur_length(); j++)
-@@ -636,6 +705,9 @@
+@@ -636,6 +746,9 @@
                  if (font_ec[f] >= c) {
                      if (font_bc[f] <= c) {
                          if (FONT_CHARACTER_INFO(f, c).s3 > 0) { /* if (char_exists(orig_char_info(f)(c))) */
@@ -1348,22 +1503,22 @@ diff -ru a/engine/xetex-shipout.c b/engine/xetex-shipout.c
                              if (c >= 128)
                                  dvi_out(SET1);
                              dvi_out(c);
-@@ -741,6 +813,9 @@
+@@ -741,6 +854,9 @@
                      } else {
                          if (NODE_subtype(p) == NATIVE_WORD_NODE_AT) {
                              if (NATIVE_NODE_length(p) > 0 || NATIVE_NODE_glyph_info_ptr(p) != NULL) {
 +#if INPUT_CLOCK_NODES
-+                                dvi_tags(p);
++                                dvi_glyph_tags(p);
 +#endif
                                  dvi_out(SET_TEXT_AND_GLYPHS);
                                  len = NATIVE_NODE_length(p);
                                  dvi_two(len);
-@@ -755,6 +830,9 @@
+@@ -755,6 +871,9 @@
                              }
                          } else {
                              if (NATIVE_NODE_glyph_info_ptr(p) != NULL) {
 +#if INPUT_CLOCK_NODES
-+                                dvi_tags(p);
++                                dvi_glyph_tags(p);
 +#endif
                                  dvi_out(SET_GLYPHS);
                                  len = make_xdv_glyph_array_data(p);
