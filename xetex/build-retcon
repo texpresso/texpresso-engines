@@ -97,7 +97,13 @@ driver=$here/check/driver
 # the headers of TeXpresso the driver includes (xetex/check/support)
 txp="-I $here/check/support"
 ref=${REF:-$work/reference}
-if [ -z "${GENERATE:-}" ] && [ -z "${MINGW:-}" ] && [ -z "${WASM:-}" ] && [ ! -x "$ref/texpresso-xetex" ]; then
+# (made again when a source is newer than it: its objects of the outside,
+# the layout engine among them, go into LIB)
+# (REF=DIR given: made only when missing)
+if [ -z "${GENERATE:-}" ] && [ -z "${MINGW:-}" ] && [ -z "${WASM:-}" ] &&
+   { [ ! -x "$ref/texpresso-xetex" ] ||
+     { [ -z "${REF:-}" ] && [ -n "$(find "$src" -type f -newer "$ref/texpresso-xetex" | head -1)" ]; }; }; then
+  rm -rf "$ref"
   "$here/build-reference" "$ref"
 fi
 k=$work/compartment
