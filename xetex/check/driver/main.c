@@ -614,6 +614,12 @@ static ttbc_output_handle_t *txp_as_output(txp_file_id h)
 }
 
 
+/* The contexts of the macro calls (retcon_clock.h): not kept here */
+void ttstub_input_clock_call(uint32_t id, uint32_t parent, uint32_t tag)
+{
+    (void)id, (void)parent, (void)tag;
+}
+
 int ttstub_output_flush(ttbc_output_handle_t *handle)
 {
   if (texpresso)

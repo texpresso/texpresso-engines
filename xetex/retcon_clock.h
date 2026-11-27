@@ -14,8 +14,15 @@ extern input_clock_entry *input_clock_log;
 extern int32_t input_clock_log_len;
 extern char **input_clock_files;
 extern int32_t input_clock_file_count;
-extern input_clock_call *input_clock_calls;
+/* The contexts of the macro calls: numbered by the compartment only when
+   something keeps them, each given to the outside as it is numbered
+   (ttstub_input_clock_call, which the outside defines: it keeps them); the
+   count, which a backtrack restores (the outside drops those after) */
 extern int32_t input_clock_call_count;
+void ttstub_input_clock_call(uint32_t id, uint32_t parent, uint32_t tag);
+/* the leaves (tokens and characters read in a call, flagged in their tag):
+   kept in the compartment, their count */
+extern int32_t input_clock_leaf_count;
 /* Queries (they change nothing): the control sequence of a name (code
    points), and the place of the definition of its meaning (0: none), with
    its kind (0 undefined, 1 a macro, 2 something else) */

@@ -37,6 +37,13 @@ size_t retcon_trail_logged(void);
 size_t retcon_trail_length(void);
 int main(int argc, char **argv);
 
+/* The contexts of the macro calls, given as they are numbered (with
+   CLOCK=1, retcon_clock.h): not kept here (INPUT_CLOCK_TRACE writes them) */
+void ttstub_input_clock_call(unsigned id, unsigned parent, unsigned tag)
+{
+  (void)id, (void)parent, (void)tag;
+}
+
 static int argc_;
 static char **argv_;
 static long total;

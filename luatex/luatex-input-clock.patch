@@ -1,6 +1,6 @@
 diff -ruN a/luatexdir/dvi/dvigen.c b/luatexdir/dvi/dvigen.c
---- a/luatexdir/dvi/dvigen.c	2026-11-13 21:58:56.314128770 +0900
-+++ b/luatexdir/dvi/dvigen.c	2026-11-13 21:58:56.357243546 +0900
+--- a/luatexdir/dvi/dvigen.c	2026-11-28 05:46:20.584446189 +0900
++++ b/luatexdir/dvi/dvigen.c	2026-11-28 05:46:20.605838845 +0900
 @@ -862,6 +862,28 @@
  
  /*tex
@@ -90,8 +90,8 @@ diff -ruN a/luatexdir/dvi/dvigen.c b/luatexdir/dvi/dvigen.c
  
  /*tex
 diff -ruN a/luatexdir/dvi/dvigen.h b/luatexdir/dvi/dvigen.h
---- a/luatexdir/dvi/dvigen.h	2026-11-13 21:58:56.314275138 +0900
-+++ b/luatexdir/dvi/dvigen.h	2026-11-13 21:58:56.357351309 +0900
+--- a/luatexdir/dvi/dvigen.h	2026-11-28 05:46:20.584552291 +0900
++++ b/luatexdir/dvi/dvigen.h	2026-11-28 05:46:20.605956426 +0900
 @@ -37,6 +37,7 @@
  /*tex Specific injections. */
  
@@ -101,8 +101,8 @@ diff -ruN a/luatexdir/dvi/dvigen.h b/luatexdir/dvi/dvigen.h
  extern void dvi_special(PDF pdf, halfword p);
  
 diff -ruN a/luatexdir/pdf/pdffont.c b/luatexdir/pdf/pdffont.c
---- a/luatexdir/pdf/pdffont.c	2026-11-13 21:58:56.332515736 +0900
-+++ b/luatexdir/pdf/pdffont.c	2026-11-13 21:58:56.357403013 +0900
+--- a/luatexdir/pdf/pdffont.c	2026-11-28 05:46:20.584591119 +0900
++++ b/luatexdir/pdf/pdffont.c	2026-11-28 05:46:20.605998337 +0900
 @@ -68,6 +68,10 @@
      if (has_packet(f, c)) {
          do_vf_packet(pdf, f, c, ex_glyph);
@@ -115,8 +115,8 @@ diff -ruN a/luatexdir/pdf/pdffont.c b/luatexdir/pdf/pdffont.c
      }
      return ci;
 diff -ruN a/luatexdir/tex/equivalents.c b/luatexdir/tex/equivalents.c
---- a/luatexdir/tex/equivalents.c	2026-11-13 21:58:56.333285854 +0900
-+++ b/luatexdir/tex/equivalents.c	2026-11-13 22:30:50.068110228 +0900
+--- a/luatexdir/tex/equivalents.c	2026-11-28 05:46:20.584659360 +0900
++++ b/luatexdir/tex/equivalents.c	2026-11-28 05:46:20.606069922 +0900
 @@ -734,7 +734,8 @@
          check_full_save_stack();
          save_type(save_ptr) = insert_token;
@@ -128,8 +128,8 @@ diff -ruN a/luatexdir/tex/equivalents.c b/luatexdir/tex/equivalents.c
      }
  }
 diff -ruN a/luatexdir/tex/errors.c b/luatexdir/tex/errors.c
---- a/luatexdir/tex/errors.c	2026-11-13 21:58:56.333332733 +0900
-+++ b/luatexdir/tex/errors.c	2026-11-13 21:58:56.357568552 +0900
+--- a/luatexdir/tex/errors.c	2026-11-28 05:46:20.584749486 +0900
++++ b/luatexdir/tex/errors.c	2026-11-28 05:46:20.606161947 +0900
 @@ -133,6 +133,7 @@
      } else {
          tprint_nl("! ");
@@ -156,8 +156,8 @@ diff -ruN a/luatexdir/tex/errors.c b/luatexdir/tex/errors.c
  	    if (p != NULL)
  	      tprint(p);
 diff -ruN a/luatexdir/tex/expand.c b/luatexdir/tex/expand.c
---- a/luatexdir/tex/expand.c	2026-11-13 21:58:56.333367384 +0900
-+++ b/luatexdir/tex/expand.c	2026-11-13 21:59:40.382386371 +0900
+--- a/luatexdir/tex/expand.c	2026-11-28 05:46:20.584837943 +0900
++++ b/luatexdir/tex/expand.c	2026-11-28 05:51:37.233193357 +0900
 @@ -65,6 +65,8 @@
  {
      /*tex token that is being ``expanded after'' */
@@ -172,7 +172,7 @@ diff -ruN a/luatexdir/tex/expand.c b/luatexdir/tex/expand.c
                      get_token();
                      t = cur_tok;
 +                    /*tex The input clock: |t| put back in its context. */
-+                    t_ctx = cur_ctx;
++                    t_ctx = input_clock_ctx(); /* (|get_token| may end its level) */
                      get_token();
                      if (cur_cmd > max_command_cmd)
                          expand();
@@ -183,7 +183,7 @@ diff -ruN a/luatexdir/tex/expand.c b/luatexdir/tex/expand.c
                      back_input();
                  } else {
                      /*tex
-@@ -648,6 +653,23 @@
+@@ -648,6 +653,25 @@
      halfword save_warning_index = warning_index;
      /*tex character used in parameter */
      int match_chr = 0;
@@ -200,26 +200,35 @@ diff -ruN a/luatexdir/tex/expand.c b/luatexdir/tex/expand.c
 +            in_state_record *s = k == input_ptr ? &cur_input : &input_stack[k];
 +            if (s->state_field != token_list || s->loc_field != null || s->index_field == v_template)
 +                break;
-+            if (s->index_field == macro && s->ctx_field == call_ctx)
++            if (s->index_field == macro && (s->ctx_field == call_ctx || (s->ctx_id_field != 0 && s->ctx_id_field == call_ctx)))
 +                call_ctx = s->caller_ctx_field;
 +        }
 +    }
++    /*tex (A caller is numbered: its level may end while the arguments are read, before this one begins.) */
++    call_ctx = input_clock_resolve(call_ctx);
      warning_index = cur_cs;
      ref_count = cur_chr;
      r = token_link(ref_count);
-@@ -926,6 +948,8 @@
+@@ -926,6 +950,15 @@
          end_token_list();
      }
      begin_token_list(ref_count, macro);
-+    cur_input.ctx_field = call_placed ? input_clock_intern(call_ctx, call_tag) : call_ctx;
-+    cur_input.caller_ctx_field = call_ctx;
++    {
++        /*tex (Pending: numbered when something keeps it; a call at the place of the one it is made in is that one.) */
++        unsigned int caller = 0;
++        int own = call_placed && call_tag != 0 && input_clock_ctx_tag(call_ctx, &caller) != call_tag;
++        cur_input.ctx_field = own ? input_clock_pending() : call_ctx;
++        cur_input.caller_ctx_field = call_ctx;
++        cur_input.call_tag_field = own ? call_tag : 0;
++        cur_input.ctx_id_field = 0;
++    }
      iname = warning_index;
      iloc = token_link(r);
      if (n > 0) {
 diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
---- a/luatexdir/tex/inputstack.c	2026-11-13 21:58:56.333471645 +0900
-+++ b/luatexdir/tex/inputstack.c	2026-11-13 22:30:50.068311434 +0900
-@@ -37,6 +37,938 @@
+--- a/luatexdir/tex/inputstack.c	2026-11-28 05:46:20.585134673 +0900
++++ b/luatexdir/tex/inputstack.c	2026-11-28 06:28:35.444376658 +0900
+@@ -37,6 +37,1067 @@
  
  in_state_record cur_input;
  
@@ -326,28 +335,196 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
 +
 +unsigned int cur_ctx = 0;
 +int cur_placed = 0;
-+input_clock_call *input_clock_calls = NULL;
-+int input_clock_call_count = 0;
-+static int input_clock_call_cap = 0, *input_clock_call_hash = NULL, input_clock_call_hash_size = 0;
 +
-+static unsigned int input_clock_call_slot(unsigned int parent, unsigned int tag)
++/*tex
++
++    A context is numbered only when something keeps it (a node, a leaf, an
++    error, a macro called in it...): a macro call leaves its level pending,
++    numbered on the first use (|input_clock_resolve|); most calls make no
++    glyph and call nothing, and are never numbered. The numbers go to the
++    outside as they are given (|ttstub_input_clock_call|: the driver keeps
++    and posts them); here, their count only, and a cache of the latest by
++    (parent, place), which gives a call made again (a loop) the number it
++    had: a miss numbers it again, as good.
++
++*/
++
++int input_clock_call_count = 0;
++static FILE *input_clock_trace(void);
++#define INPUT_CLOCK_CACHE (1 << 18)
++/* (allocated when first used: not in the data of the program) */
++static struct input_clock_cached { unsigned int parent, tag, id; } *input_clock_cache;
++/*tex The latest numbered, by number: the place of a context whose level is no more (|input_clock_ctx_tag|). */
++static struct input_clock_cached *input_clock_numbered;
++static unsigned int input_clock_serial = 0;
++
++static unsigned int input_clock_slot(unsigned int parent, unsigned int tag)
 +{
 +    unsigned long long x = ((unsigned long long) parent << 32 | tag) * 0x9e3779b97f4a7c15ull;
-+    return (unsigned int) (x >> 32) & (unsigned int) (input_clock_call_hash_size - 1);
++    return (unsigned int) (x >> 32) & (INPUT_CLOCK_CACHE - 1);
++}
++
++static unsigned int input_clock_number(unsigned int parent, unsigned int tag)
++{
++    unsigned int h, id;
++    if (input_clock_call_count == 0) {
++        ttstub_input_clock_call(0, 0, 0);
++        input_clock_call_count = 1;
++    }
++    if (tag == 0)
++        return parent;
++    if (input_clock_cache == NULL) {
++        input_clock_cache = xcalloc(INPUT_CLOCK_CACHE, sizeof *input_clock_cache);
++        input_clock_numbered = xcalloc(INPUT_CLOCK_CACHE, sizeof *input_clock_numbered);
++    }
++    h = input_clock_slot(parent, tag);
++    id = input_clock_cache[h].id;
++    if (id != 0 && id < (unsigned int) input_clock_call_count &&
++        input_clock_cache[h].parent == parent && input_clock_cache[h].tag == tag)
++        goto numbered;
++    id = (unsigned int) input_clock_call_count++;
++    ttstub_input_clock_call(id, parent, tag);
++    if (input_clock_trace() != NULL)
++        fprintf(input_clock_trace(), "c %u %u %u\n", id, parent, tag);
++    input_clock_cache[h].parent = parent;
++    input_clock_cache[h].tag = tag;
++    input_clock_cache[h].id = id;
++  numbered:
++    input_clock_numbered[id & (INPUT_CLOCK_CACHE - 1)] = input_clock_cache[h];
++    return id;
++}
++
++/*tex A pending context for a new level at |input_ptr|. */
++
++unsigned int input_clock_pending(void)
++{
++    input_clock_serial = (input_clock_serial + 1) & ((1u << (30 - INPUT_CLOCK_LEVEL_BITS)) - 1);
++    return INPUT_CLOCK_PENDING | input_clock_serial << INPUT_CLOCK_LEVEL_BITS | (unsigned int) input_ptr;
++}
++
++static in_state_record *input_clock_level(unsigned int k)
++{
++    if (k == (unsigned int) input_ptr)
++        return &cur_input;
++    return k < (unsigned int) input_ptr ? &input_stack[k] : NULL;
++}
++
++/*tex The number of the context |ctx|, given now if it is pending (0 if its level is no more: not expected). */
++
++unsigned int input_clock_resolve(unsigned int ctx)
++{
++    in_state_record *s;
++    if (!(ctx & INPUT_CLOCK_PENDING))
++        return ctx;
++    s = input_clock_level(ctx & ((1u << INPUT_CLOCK_LEVEL_BITS) - 1));
++    if (s == NULL || s->ctx_field != ctx)
++        return 0;
++    if (s->ctx_id_field == 0)
++        s->ctx_id_field = input_clock_number(s->caller_ctx_field, s->call_tag_field);
++    return s->ctx_id_field;
++}
++
++/*tex The place of the call of |ctx|, and its caller: from its level, or if it is no more, from the latest numbered (0: unknown). */
++
++unsigned int input_clock_ctx_tag(unsigned int ctx, unsigned int *caller)
++{
++    int k;
++    in_state_record *s;
++    if (ctx == 0)
++        return 0;
++    if (ctx & INPUT_CLOCK_PENDING) {
++        s = input_clock_level(ctx & ((1u << INPUT_CLOCK_LEVEL_BITS) - 1));
++        if (s == NULL || s->ctx_field != ctx)
++            return 0;
++        *caller = s->caller_ctx_field;
++        return s->call_tag_field;
++    }
++    if (input_clock_numbered != NULL && input_clock_numbered[ctx & (INPUT_CLOCK_CACHE - 1)].id == ctx) {
++        *caller = input_clock_numbered[ctx & (INPUT_CLOCK_CACHE - 1)].parent;
++        return input_clock_numbered[ctx & (INPUT_CLOCK_CACHE - 1)].tag;
++    }
++    for (k = input_ptr; k >= 0; k--) {
++        s = input_clock_level((unsigned int) k);
++        if (s->call_tag_field != 0 && s->ctx_id_field == ctx) {
++            *caller = s->caller_ctx_field;
++            return s->call_tag_field;
++        }
++    }
++    return 0;
++}
++
++/*tex |ctx|, numbered if it is pending on a level that |back_input| is about to end (the token put back keeps it past its level). */
++
++unsigned int input_clock_keep(unsigned int ctx)
++{
++    unsigned int k = ctx & ((1u << INPUT_CLOCK_LEVEL_BITS) - 1);
++    int j;
++    if (!(ctx & INPUT_CLOCK_PENDING))
++        return ctx;
++    for (j = input_ptr; j >= 0; j--) {
++        in_state_record *s = input_clock_level((unsigned int) j);
++        if (!(s->state_field == token_list && s->loc_field == null && s->index_field != v_template))
++            break;
++        if ((unsigned int) j == k)
++            return input_clock_resolve(ctx);
++    }
++    return ctx;
++}
++
++/*tex The leaves, in chunks (never moved, never copied whole), with a cache as the contexts'. */
++
++#define INPUT_CLOCK_LEAF_CHUNK 65536
++int input_clock_leaf_count = 0;
++static input_clock_leaf_rec **input_clock_leaves = NULL;
++static int input_clock_leaf_chunks = 0;
++static struct input_clock_cached *input_clock_leaf_cache; /* (parent: the context) */
++
++const input_clock_leaf_rec *input_clock_leaf_at(unsigned int i)
++{
++    return &input_clock_leaves[i / INPUT_CLOCK_LEAF_CHUNK][i % INPUT_CLOCK_LEAF_CHUNK];
++}
++
++static unsigned int input_clock_new_leaf(unsigned int ctx, unsigned int tag)
++{
++    unsigned int h = input_clock_slot(ctx, tag), id;
++
++    if (input_clock_leaf_cache == NULL)
++        input_clock_leaf_cache = xcalloc(INPUT_CLOCK_CACHE, sizeof *input_clock_leaf_cache);
++    id = input_clock_leaf_cache[h].id;
++    if (id != 0 && id < (unsigned int) input_clock_leaf_count &&
++        input_clock_leaf_cache[h].parent == ctx && input_clock_leaf_cache[h].tag == tag)
++        return id;
++    if (input_clock_leaf_count == 0)
++        input_clock_leaf_count = 1;
++    id = (unsigned int) input_clock_leaf_count;
++    if (id / INPUT_CLOCK_LEAF_CHUNK >= (unsigned int) input_clock_leaf_chunks) {
++        input_clock_leaves = xrealloc(input_clock_leaves, (unsigned) (input_clock_leaf_chunks + 1) * sizeof *input_clock_leaves);
++        input_clock_leaves[input_clock_leaf_chunks++] = xmalloc(INPUT_CLOCK_LEAF_CHUNK * sizeof **input_clock_leaves);
++    }
++    input_clock_leaf_count++;
++    input_clock_leaves[id / INPUT_CLOCK_LEAF_CHUNK][id % INPUT_CLOCK_LEAF_CHUNK].ctx = ctx;
++    input_clock_leaves[id / INPUT_CLOCK_LEAF_CHUNK][id % INPUT_CLOCK_LEAF_CHUNK].tag = tag;
++    input_clock_leaf_cache[h].parent = ctx;
++    input_clock_leaf_cache[h].tag = tag;
++    input_clock_leaf_cache[h].id = id;
++    return id;
 +}
 +
 +/*tex
 +    The token or character |c| read in a macro call (|cur_ctx|), with the tag of
-+    a leaf of the calls: the entry (|cur_ctx|, its place), flagged; |c| as it is
-+    at the top level, without a place, or with a leaf already.
++    a leaf: the context it is read in and its place, flagged; |c| as it is
++    at the top level, without a place, or with a leaf already. Read at the
++    place of the call itself: in its caller.
 +*/
 +
 +int input_clock_leaf(int c)
 +{
-+    unsigned int tag = retcon_tag_of(c);
-+    if (cur_ctx == 0 || tag == 0 || (tag & INPUT_CLOCK_LEAF))
++    unsigned int tag = retcon_tag_of(c), ctx = cur_ctx, caller = 0;
++    if (ctx == 0 || tag == 0 || (tag & INPUT_CLOCK_LEAF))
 +        return c;
-+    return (int) retcon_tag_with(c, INPUT_CLOCK_LEAF | input_clock_intern(cur_ctx, tag));
++    if (input_clock_ctx_tag(ctx, &caller) == tag)
++        ctx = caller;
++    return (int) retcon_tag_with(c, INPUT_CLOCK_LEAF | input_clock_new_leaf(input_clock_resolve(ctx), tag));
 +}
 +
 +/*tex |t| with the place of its leaf. */
@@ -357,7 +534,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
 +    unsigned int tag = retcon_tag_of(t), i = tag & ~INPUT_CLOCK_LEAF;
 +    if (!(tag & INPUT_CLOCK_LEAF))
 +        return t;
-+    return (int) retcon_tag_with(t, i < (unsigned int) input_clock_call_count ? input_clock_calls[i].tag : 0);
++    return (int) retcon_tag_with(t, i < (unsigned int) input_clock_leaf_count ? input_clock_leaf_at(i)->tag : 0);
 +}
 +
 +/*tex The context of the leaf of |t|: 0 for a place read outside the calls, |cur_ctx| without a place. */
@@ -367,48 +544,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
 +    unsigned int tag = retcon_tag_of(t), i = tag & ~INPUT_CLOCK_LEAF;
 +    if (!(tag & INPUT_CLOCK_LEAF))
 +        return tag ? 0 : cur_ctx;
-+    return i < (unsigned int) input_clock_call_count ? input_clock_calls[i].parent : 0;
-+}
-+
-+unsigned int input_clock_intern(unsigned int parent, unsigned int tag)
-+{
-+    int i;
-+    unsigned int h;
-+    if (input_clock_call_count == 0) {
-+        input_clock_call_cap = 1024;
-+        input_clock_calls = xmalloc((unsigned) input_clock_call_cap * sizeof *input_clock_calls);
-+        input_clock_calls[0].parent = input_clock_calls[0].tag = 0;
-+        input_clock_call_count = 1;
-+    }
-+    if (tag == 0 || tag == input_clock_calls[parent].tag)
-+        return parent;
-+    if (2 * (input_clock_call_count + 1) > input_clock_call_hash_size) {
-+        free(input_clock_call_hash);
-+        input_clock_call_hash_size = input_clock_call_hash_size ? 2 * input_clock_call_hash_size : 4096;
-+        input_clock_call_hash = xmalloc((unsigned) input_clock_call_hash_size * sizeof *input_clock_call_hash);
-+        memset(input_clock_call_hash, -1, (unsigned) input_clock_call_hash_size * sizeof *input_clock_call_hash);
-+        for (i = 1; i < input_clock_call_count; i++) {
-+            h = input_clock_call_slot(input_clock_calls[i].parent, input_clock_calls[i].tag);
-+            while (input_clock_call_hash[h] >= 0)
-+                h = (h + 1) & (unsigned int) (input_clock_call_hash_size - 1);
-+            input_clock_call_hash[h] = i;
-+        }
-+    }
-+    h = input_clock_call_slot(parent, tag);
-+    while ((i = input_clock_call_hash[h]) >= 0) {
-+        if (input_clock_calls[i].parent == parent && input_clock_calls[i].tag == tag)
-+            return (unsigned int) i;
-+        h = (h + 1) & (unsigned int) (input_clock_call_hash_size - 1);
-+    }
-+    if (input_clock_call_count == input_clock_call_cap) {
-+        input_clock_call_cap *= 2;
-+        input_clock_calls = xrealloc(input_clock_calls, (unsigned) input_clock_call_cap * sizeof *input_clock_calls);
-+    }
-+    i = input_clock_call_count++;
-+    input_clock_calls[i].parent = parent;
-+    input_clock_calls[i].tag = tag;
-+    input_clock_call_hash[h] = i;
-+    return (unsigned int) i;
++    return i < (unsigned int) input_clock_leaf_count ? input_clock_leaf_at(i)->ctx : 0;
 +}
 +
 +/*tex A file opened for reading: its serial. */
@@ -916,7 +1052,10 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
 +        e->guilty = retcon_tag_of(cur_tok);
 +    else
 +        e->guilty = 0;
-+    e->ctx = cur_ctx;
++    e->ctx = input_clock_ctx();
++    /*tex (a character made of a leaf: its place) */
++    if (e->guilty & INPUT_CLOCK_LEAF)
++        e->guilty = (e->guilty & ~INPUT_CLOCK_LEAF) < (unsigned int) input_clock_leaf_count ? input_clock_leaf_at(e->guilty & ~INPUT_CLOCK_LEAF)->tag : 0;
 +    /*tex The text, if this error printed one: */
 +    k = input_clock_error_pending ? input_clock_error_line_len : 0;
 +    while (input_clock_error_texts_len + k + 1 > input_clock_error_texts_cap) {
@@ -1133,8 +1272,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
 +    for (i = 0; i < input_clock_log_len; i++)
 +        fprintf(f, "e %u %d %lld %u\n", input_clock_log[i].clock, input_clock_log[i].file,
 +            input_clock_log[i].offset, input_clock_log[i].parent);
-+    for (i = 1; i < input_clock_call_count; i++)
-+        fprintf(f, "c %d %u %u\n", i, input_clock_calls[i].parent, input_clock_calls[i].tag);
++    /*tex (the contexts: written as they are numbered) */
 +    for (i = input_clock_cs_next(0); i != 0; i = input_clock_cs_next(i)) {
 +        int kind, name[256], n, k;
 +        unsigned int place = input_clock_cs_place(i, &kind);
@@ -1158,24 +1296,34 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
  /*tex The number of lines in the buffer, less one: */
  
  int in_open = 0;
-@@ -516,6 +1448,8 @@
+@@ -516,6 +1577,9 @@
      istate = token_list;
      istart = p;
      token_type = (unsigned char) t;
 +    /*tex The context of the tokens: for parameters, that of their macro. */
 +    cur_input.ctx_field = t == parameter ? input_stack[input_ptr - 1].ctx_field : cur_ctx;
++    cur_input.caller_ctx_field = cur_input.ctx_field, cur_input.call_tag_field = 0, cur_input.ctx_id_field = 0;
      if (t >= macro) {
          /*tex The token list starts with a reference count. */
          add_token_ref(p);
-@@ -613,6 +1547,7 @@
+@@ -595,6 +1659,7 @@
+ {
+     /*tex A token list of length one: */
+     halfword p;
++    cur_ctx = input_clock_keep(cur_ctx);
+     while ((istate == token_list) && (iloc == null) && (token_type != v_template)) {
+         /*tex Conserve stack space. */
+         end_token_list();
+@@ -613,6 +1678,8 @@
      istart = p;
      token_type = backed_up;
      iloc = p;
 +    cur_input.ctx_field = cur_ctx;
++    cur_input.caller_ctx_field = cur_ctx, cur_input.call_tag_field = 0, cur_input.ctx_id_field = 0;
  }
  
  /*tex
-@@ -624,8 +1559,14 @@
+@@ -624,8 +1691,14 @@
  void reinsert_token(boolean a, halfword pp)
  {
      halfword t;
@@ -1183,7 +1331,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
 +        The input clock: the token saved by |\aftergroup|, put back in the
 +        context it was read in (its leaf), with its place.
 +    */
-+    unsigned int saved_ctx = cur_ctx;
++    unsigned int saved_ctx = input_clock_ctx(); /* (|back_input| may end its level) */
      t = cur_tok;
 -    cur_tok = pp;
 +    cur_ctx = input_clock_leaf_ctx(pp);
@@ -1191,7 +1339,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
      if (a) {
          halfword p;
          p = get_avail();
-@@ -643,6 +1584,7 @@
+@@ -643,6 +1716,7 @@
          back_input();
      }
      cur_tok = t;
@@ -1199,7 +1347,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
  }
  
  /*tex
-@@ -677,6 +1619,49 @@
+@@ -677,6 +1751,50 @@
      line_partial = false;
      /*tex Prepare terminal input \SYNCTEX\ information. */
      synctex_tag = 0;
@@ -1217,6 +1365,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
 +    cur_input.reduced_by_field = 0;
 +    cur_input.clock_file_field = -1;
 +    cur_input.ctx_field = cur_ctx;
++    cur_input.caller_ctx_field = cur_ctx, cur_input.call_tag_field = 0, cur_input.ctx_id_field = 0;
 +    cur_input.clock_parent_field = input_clock_opening ? input_clock_opening : cur_tag;
 +    input_clock_opening = 0;
 +    {
@@ -1249,7 +1398,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
  }
  
  /*tex
-@@ -807,6 +1792,7 @@
+@@ -807,6 +1925,7 @@
          if (sz == 1)
              sz = 2;
          r = new_node(pseudo_line_node, sz);
@@ -1257,7 +1406,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
          i = r;
          while (--sz > 1) {
              w.b0 = s[m++];
-@@ -941,6 +1927,7 @@
+@@ -941,6 +2060,7 @@
              max_buf_stack = last + 1;
          while ((last > first) && (buffer[last - 1] == ' '))
              decr(last);
@@ -1265,7 +1414,7 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
          flush_node(p);
      }
      return true;
-@@ -955,6 +1942,8 @@
+@@ -955,6 +2075,8 @@
  void pseudo_close(void)
  {
      halfword p;
@@ -1275,9 +1424,9 @@ diff -ruN a/luatexdir/tex/inputstack.c b/luatexdir/tex/inputstack.c
      flush_node(pseudo_files);
      pseudo_files = p;
 diff -ruN a/luatexdir/tex/inputstack.h b/luatexdir/tex/inputstack.h
---- a/luatexdir/tex/inputstack.h	2026-11-13 21:58:56.333488136 +0900
-+++ b/luatexdir/tex/inputstack.h	2026-11-13 22:30:50.067926267 +0900
-@@ -38,6 +38,22 @@
+--- a/luatexdir/tex/inputstack.h	2026-11-28 05:46:20.585254651 +0900
++++ b/luatexdir/tex/inputstack.h	2026-11-28 05:51:19.510068672 +0900
+@@ -38,6 +38,25 @@
      signed short cattable_field:16; /* category table used by the current line (see textoken.c) */
      boolean partial_field:8;        /* is the current line partial? (see textoken.c) */
      boolean nofilter_field:8;       /* used by token filtering */
@@ -1294,13 +1443,16 @@ diff -ruN a/luatexdir/tex/inputstack.h b/luatexdir/tex/inputstack.h
 +    int clock_file_field;
 +    /*tex
 +        The context of the tokens read from this level (see |inputstack.c|);
-+        for a macro, that of its call, and the one it is called in.
++        for a macro, that of its call, and the one it is called in
++        (numbered). A macro's own is pending (|input_clock_pending|) until
++        something needs its number (|input_clock_resolve|), then
++        |ctx_id_field|; the place of the call, |call_tag_field|.
 +    */
-+    unsigned int ctx_field, caller_ctx_field;
++    unsigned int ctx_field, caller_ctx_field, call_tag_field, ctx_id_field;
  } in_state_record;
  
  extern in_state_record *input_stack;
-@@ -56,6 +72,109 @@
+@@ -56,6 +75,128 @@
  #  define  line_catcode_table cur_input.cattable_field
  #  define  line_partial cur_input.partial_field
  
@@ -1342,9 +1494,28 @@ diff -ruN a/luatexdir/tex/inputstack.h b/luatexdir/tex/inputstack.h
 +typedef struct { unsigned int parent, tag; } input_clock_call;
 +extern unsigned int cur_ctx;
 +extern int cur_placed;
-+extern input_clock_call *input_clock_calls;
++/*tex
++    The contexts numbered so far: each given to the outside as it is
++    (|ttstub_input_clock_call|, which keeps them), not kept here.
++*/
 +extern int input_clock_call_count;
-+extern unsigned int input_clock_intern(unsigned int parent, unsigned int tag);
++extern void ttstub_input_clock_call(unsigned int id, unsigned int parent, unsigned int tag);
++/*tex
++    A context of the input stack not numbered yet: |INPUT_CLOCK_PENDING|, a
++    serial (that of its level: a stale one, of a level ended, is not that of
++    the level there now) and its level.
++*/
++#define INPUT_CLOCK_PENDING 0x40000000u
++#define INPUT_CLOCK_LEVEL_BITS 18
++extern unsigned int input_clock_pending(void);
++extern unsigned int input_clock_resolve(unsigned int ctx);
++#define input_clock_ctx() input_clock_resolve(cur_ctx)
++extern unsigned int input_clock_ctx_tag(unsigned int ctx, unsigned int *caller);
++extern unsigned int input_clock_keep(unsigned int ctx);
++/*tex The leaves (|input_clock_leaf|): the context and place of each. */
++typedef struct { unsigned int ctx, tag; } input_clock_leaf_rec;
++extern int input_clock_leaf_count;
++extern const input_clock_leaf_rec *input_clock_leaf_at(unsigned int i);
 +extern void input_clock_trace_end(void);
 +extern int input_clock_cs_lookup(const int *name, int len);
 +extern unsigned int input_clock_cs_place(int p, int *kind);
@@ -1411,8 +1582,8 @@ diff -ruN a/luatexdir/tex/inputstack.h b/luatexdir/tex/inputstack.h
  Let's look more closely now at the control variables
  (|state|,~|index|,~|start|,~|loc|,~|limit|,~|name|),
 diff -ruN a/luatexdir/tex/mainbody.c b/luatexdir/tex/mainbody.c
---- a/luatexdir/tex/mainbody.c	2026-11-13 21:58:56.333569999 +0900
-+++ b/luatexdir/tex/mainbody.c	2026-11-13 21:58:56.358081122 +0900
+--- a/luatexdir/tex/mainbody.c	2026-11-28 05:46:20.585316628 +0900
++++ b/luatexdir/tex/mainbody.c	2026-11-28 05:46:20.606635676 +0900
 @@ -617,6 +617,7 @@
      int callback_id;
      callback_id = callback_defined(stop_run_callback);
@@ -1435,8 +1606,8 @@ diff -ruN a/luatexdir/tex/mainbody.c b/luatexdir/tex/mainbody.c
  
  /*tex
 diff -ruN a/luatexdir/tex/maincontrol.c b/luatexdir/tex/maincontrol.c
---- a/luatexdir/tex/maincontrol.c	2026-11-13 21:58:56.337184774 +0900
-+++ b/luatexdir/tex/maincontrol.c	2026-11-13 21:59:33.852504828 +0900
+--- a/luatexdir/tex/maincontrol.c	2026-11-28 05:46:20.585519132 +0900
++++ b/luatexdir/tex/maincontrol.c	2026-11-28 05:51:37.232852163 +0900
 @@ -605,9 +605,14 @@
          off_save();
  }
@@ -1448,7 +1619,7 @@ diff -ruN a/luatexdir/tex/maincontrol.c b/luatexdir/tex/maincontrol.c
  static void run_after_assignment (void) {
      get_token();
      after_token = cur_tok;
-+    after_token_ctx = cur_ctx;
++    after_token_ctx = input_clock_ctx(); /* (kept past its level) */
  }
  
  static void run_after_group (void) {
@@ -1470,7 +1641,7 @@ diff -ruN a/luatexdir/tex/maincontrol.c b/luatexdir/tex/maincontrol.c
 +                        |\@ifnextchar| at the end of a macro peeks into the text
 +                        of its caller, where the calls are gone).
 +                    */
-+                    q_ctx = cur_ctx;
++                    q_ctx = input_clock_ctx(); /* (|get_token| may end its level) */
                      get_token();
                      back_input();
                      cur_tok = q;
@@ -1518,8 +1689,8 @@ diff -ruN a/luatexdir/tex/maincontrol.c b/luatexdir/tex/maincontrol.c
          flush_list(token_link(temp_token_head));
          goto COMMON_ENDING;
 diff -ruN a/luatexdir/tex/mlist.c b/luatexdir/tex/mlist.c
---- a/luatexdir/tex/mlist.c	2026-11-13 21:58:56.333735608 +0900
-+++ b/luatexdir/tex/mlist.c	2026-11-13 21:58:56.358630593 +0900
+--- a/luatexdir/tex/mlist.c	2026-11-28 05:46:20.585867040 +0900
++++ b/luatexdir/tex/mlist.c	2026-11-28 05:46:20.607040704 +0900
 @@ -1161,6 +1161,8 @@
      if (type(q) == math_char_node) {
          math_fam(x) = math_fam(q);
@@ -1540,8 +1711,8 @@ diff -ruN a/luatexdir/tex/mlist.c b/luatexdir/tex/mlist.c
                  reset_attributes(p, node_attr(nucleus(q)));
                 /*tex 
 diff -ruN a/luatexdir/tex/printing.c b/luatexdir/tex/printing.c
---- a/luatexdir/tex/printing.c	2026-11-13 21:58:56.333892987 +0900
-+++ b/luatexdir/tex/printing.c	2026-11-13 21:58:56.358845140 +0900
+--- a/luatexdir/tex/printing.c	2026-11-28 05:46:20.586101384 +0900
++++ b/luatexdir/tex/printing.c	2026-11-28 05:46:20.607177432 +0900
 @@ -134,6 +134,7 @@
  
  void print_ln(void)
@@ -1589,8 +1760,8 @@ diff -ruN a/luatexdir/tex/printing.c b/luatexdir/tex/printing.c
          case no_print:
              return;
 diff -ruN a/luatexdir/tex/stringpool.c b/luatexdir/tex/stringpool.c
---- a/luatexdir/tex/stringpool.c	2026-11-13 21:58:56.333970095 +0900
-+++ b/luatexdir/tex/stringpool.c	2026-11-13 21:58:56.358927602 +0900
+--- a/luatexdir/tex/stringpool.c	2026-11-28 05:46:20.586180748 +0900
++++ b/luatexdir/tex/stringpool.c	2026-11-28 05:46:20.607220068 +0900
 @@ -107,6 +107,7 @@
      pool_size += cur_length;
      reset_cur_string();
@@ -1600,8 +1771,8 @@ diff -ruN a/luatexdir/tex/stringpool.c b/luatexdir/tex/stringpool.c
  }
  
 diff -ruN a/luatexdir/tex/texfileio.c b/luatexdir/tex/texfileio.c
---- a/luatexdir/tex/texfileio.c	2026-11-13 21:58:56.334017085 +0900
-+++ b/luatexdir/tex/texfileio.c	2026-11-13 21:58:56.359011391 +0900
+--- a/luatexdir/tex/texfileio.c	2026-11-28 05:46:20.586261014 +0900
++++ b/luatexdir/tex/texfileio.c	2026-11-28 05:46:20.607270214 +0900
 @@ -515,7 +515,25 @@
              lua_result = false;
          }
@@ -1680,34 +1851,34 @@ diff -ruN a/luatexdir/tex/texfileio.c b/luatexdir/tex/texfileio.c
          }
          /*tex Remove the level that didn't work. */
 diff -ruN a/luatexdir/tex/texmath.c b/luatexdir/tex/texmath.c
---- a/luatexdir/tex/texmath.c	2026-11-13 21:58:56.334062436 +0900
-+++ b/luatexdir/tex/texmath.c	2026-11-13 21:58:56.359177676 +0900
+--- a/luatexdir/tex/texmath.c	2026-11-28 05:46:20.586436800 +0900
++++ b/luatexdir/tex/texmath.c	2026-11-28 05:51:37.236730267 +0900
 @@ -1478,6 +1478,9 @@
      }
      type(p) = math_char_node;
      math_character(p) = mval.character_value;
 +    /*tex The input clock: the node was made before its character was read. */
 +    math_tag(p) = cur_tag;
-+    math_ctx(p) = cur_ctx;
++    math_ctx(p) = input_clock_ctx();
      if ((mval.class_value == math_use_current_family_code) && cur_fam_par_in_range)
          math_fam(p) = cur_fam_par;
      else if ((mval.family_value == var_fam_par) && var_fam_par_in_range && cur_fam_par_in_range)
 diff -ruN a/luatexdir/tex/texnodes.c b/luatexdir/tex/texnodes.c
---- a/luatexdir/tex/texnodes.c	2026-11-13 21:58:56.334139833 +0900
-+++ b/luatexdir/tex/texnodes.c	2026-11-13 21:58:56.359428474 +0900
+--- a/luatexdir/tex/texnodes.c	2026-11-28 05:46:20.586697615 +0900
++++ b/luatexdir/tex/texnodes.c	2026-11-28 05:51:37.236332160 +0900
 @@ -1714,6 +1714,15 @@
      switch (i) {
          case glyph_node:
              init_lang_data(n);
 +            /*tex Made by \LUA: at the place of the last token read. */
 +            synctex_tag_glyph(n) = cur_tag;
-+            synctex_line_glyph(n) = cur_ctx;
++            synctex_line_glyph(n) = input_clock_ctx();
 +            break;
 +        case math_char_node:
 +        case math_text_char_node:
 +            /*tex The input clock: the place of the character read. */
 +            math_tag(n) = cur_tag;
-+            math_ctx(n) = cur_ctx;
++            math_ctx(n) = input_clock_ctx();
              break;
          case hlist_node:
          case vlist_node:
@@ -1733,7 +1904,7 @@ diff -ruN a/luatexdir/tex/texnodes.c b/luatexdir/tex/texnodes.c
 -    }
 +    /*tex The input clock: see |new_glyph_node|. */
 +    synctex_tag_glyph(n) = cur_tag;
-+    synctex_line_glyph(n) = cur_ctx;
++    synctex_line_glyph(n) = input_clock_ctx();
      type(n) = glyph_node;
      subtype(n) = 0;
      return n;
@@ -1755,7 +1926,7 @@ diff -ruN a/luatexdir/tex/texnodes.c b/luatexdir/tex/texnodes.c
 +
 +    */
 +    synctex_tag_glyph(n) = cur_tag;
-+    synctex_line_glyph(n) = cur_ctx;
++    synctex_line_glyph(n) = input_clock_ctx();
      type(n) = glyph_node;
      subtype(n) = 0;
      build_attribute_list(n);
@@ -1776,8 +1947,8 @@ diff -ruN a/luatexdir/tex/texnodes.c b/luatexdir/tex/texnodes.c
      return p;
  }
 diff -ruN a/luatexdir/tex/texnodes.h b/luatexdir/tex/texnodes.h
---- a/luatexdir/tex/texnodes.h	2026-11-13 21:58:56.334186225 +0900
-+++ b/luatexdir/tex/texnodes.h	2026-11-13 21:58:56.359630253 +0900
+--- a/luatexdir/tex/texnodes.h	2026-11-28 05:46:20.586910550 +0900
++++ b/luatexdir/tex/texnodes.h	2026-11-28 05:46:20.607677676 +0900
 @@ -690,9 +690,17 @@
  
  /* accessors for the |nucleus|-style node fields */
@@ -1798,8 +1969,8 @@ diff -ruN a/luatexdir/tex/texnodes.h b/luatexdir/tex/texnodes.h
  
  /* accessors for the |delimiter|-style two-word subnode fields */
 diff -ruN a/luatexdir/tex/textoken.c b/luatexdir/tex/textoken.c
---- a/luatexdir/tex/textoken.c	2026-11-13 21:58:56.334242097 +0900
-+++ b/luatexdir/tex/textoken.c	2026-11-13 21:58:56.359849064 +0900
+--- a/luatexdir/tex/textoken.c	2026-11-28 05:46:20.587074068 +0900
++++ b/luatexdir/tex/textoken.c	2026-11-28 05:51:37.231736614 +0900
 @@ -165,15 +165,16 @@
          p = fix_mem_end;
      } else {
@@ -1906,7 +2077,7 @@ diff -ruN a/luatexdir/tex/textoken.c b/luatexdir/tex/textoken.c
 +    if (t < cs_token_flag && token_type == macro && cur_input.ctx_field != cur_input.caller_ctx_field &&
 +        (token_cmd(t) == letter_cmd || token_cmd(t) == other_char_cmd) &&
 +        iname > 0 && is_active_cs(cs_text(iname)) && active_cs_value(cs_text(iname)) == token_chr(t)) {
-+        cur_tag = input_clock_calls[cur_input.ctx_field].tag;
++        cur_tag = cur_input.call_tag_field;
 +        t = token_val(token_cmd(t) == letter_cmd ? letter_cmd : other_char_cmd, active_cs_value(cs_text(iname)));
 +    }
      /*tex Move to next. */
