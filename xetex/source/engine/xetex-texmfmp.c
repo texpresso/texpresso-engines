@@ -152,19 +152,32 @@ getfilemoddate(str_number s)
   time_t mtime;
   size_t text_len;
   rust_input_handle_t handle;
-  char buf[20];
+  char buf[TIME_STR_SIZE];
 
   name = gettexstring(s);
   handle = ttstub_input_open(name, TTBC_FILE_FORMAT_TEX, 0);
-  free(name);
 
-  if (handle == NULL)
-    return; /* => evaluate to the empty string; intentional */
-
-  mtime = ttstub_input_get_mtime(handle);
-  ttstub_input_close(handle);
-
-  makepdftime(mtime, buf, /* utc= */true);
+  if (handle == NULL) {
+    /* The log, being written, is not a file that can be read: its date is
+       that of the run (in TeX Live, the log is a file of the disk, and
+       hyperxmp, which acmart loads, takes the date of the day from it
+       when there is no \pdfcreationdate, as with XeTeX) */
+    bool log = false;
+    if (log_opened && texmf_log_name != 0) {
+      char *log_name = gettexstring(texmf_log_name);
+      log = strcmp(name, log_name) == 0;
+      free(log_name);
+    }
+    free(name);
+    if (!log)
+      return; /* => evaluate to the empty string; intentional */
+    strcpy(buf, start_time_str);
+  } else {
+    free(name);
+    mtime = ttstub_input_get_mtime(handle);
+    ttstub_input_close(handle);
+    makepdftime(mtime, buf, /* utc= */true);
+  }
   text_len = strlen(buf);
 
   if ((unsigned) (pool_ptr + text_len) >= (unsigned) pool_size) {
