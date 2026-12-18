@@ -39,7 +39,7 @@ diff -ru b/engine/xetex-io.c c/engine/xetex-io.c
      input_clock_cache[h].parent = parent;
      input_clock_cache[h].tag = tag;
      input_clock_cache[h].id = id;
-@@ -818,6 +842,9 @@
+@@ -856,6 +880,9 @@
      e->file = file;
      e->offset = offset;
      e->parent = cur_input.clock_parent;
@@ -49,7 +49,7 @@ diff -ru b/engine/xetex-io.c c/engine/xetex-io.c
  }
  
  /* The line of buffer[first..last), of [bytes] from [offset] in [file]
-@@ -863,6 +890,9 @@
+@@ -901,6 +928,9 @@
          if (pos < size)
              input_clock_push(input_clock + (uint32_t)pos, file, offset + pos);
      }
@@ -59,7 +59,7 @@ diff -ru b/engine/xetex-io.c c/engine/xetex-io.c
      cur_input.line_base = input_clock;
      cur_input.reduced_by = 0;
      cur_input.wide = wide;
-@@ -1058,6 +1088,9 @@
+@@ -1096,6 +1126,9 @@
      (*f)->serial = input_clock_file_count;
      input_clock_files = xrealloc(input_clock_files, (input_clock_file_count + 1) * sizeof *input_clock_files);
      input_clock_files[input_clock_file_count++] = xstrdup(name_of_file);
@@ -72,7 +72,19 @@ diff -ru b/engine/xetex-io.c c/engine/xetex-io.c
 diff -ru b/engine/xetex-shipout.c c/engine/xetex-shipout.c
 --- b/engine/xetex-shipout.c	2026-11-28 05:42:36.526192250 +0900
 +++ c/engine/xetex-shipout.c	2026-11-28 06:31:11.837279039 +0900
-@@ -125,6 +125,23 @@
+@@ -109,6 +109,11 @@
+ {
+     if (GLYPH_NODE_place(p).b32.s0 == 0)
+         return;
++    {
++        extern FILE *input_clock_trace;
++        if (input_clock_trace)
++            fprintf(input_clock_trace, "y %u %u\n", GLYPH_NODE_place(p).b32.s1, GLYPH_NODE_place(p).b32.s0);
++    }
+     dvi_out(250);
+     dvi_four(GLYPH_NODE_place(p).b32.s1);
+     dvi_two(1);
+@@ -139,6 +144,23 @@
  {
      int32_t count = NATIVE_NODE_glyph_count(p), g, h, n = 0;
  
@@ -135,7 +147,7 @@ diff -ru b/engine/xetex-xetex0.c c/engine/xetex-xetex0.c
 diff -ru b/engine/xetex-xetexd.h c/engine/xetex-xetexd.h
 --- b/engine/xetex-xetexd.h	2026-11-28 05:50:08.560780796 +0900
 +++ c/engine/xetex-xetexd.h	2026-11-28 06:31:11.838687891 +0900
-@@ -560,6 +560,8 @@
+@@ -570,6 +570,8 @@
      return c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
  }
  uint32_t input_clock_pool_take(pool_pointer k);

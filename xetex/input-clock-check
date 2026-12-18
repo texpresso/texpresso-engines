@@ -24,6 +24,10 @@ for r in open(trace, encoding='utf-8', errors='surrogateescape'):
         _, ctx, n, *units = r.split()
         nodes.append((int(ctx), [tuple(map(int, x.split(':'))) for x in units]))
         continue
+    if r[0] == 'y':  # a glyph node (math in an OpenType font): a unit of no character
+        _, ctx, tag = r.split()
+        nodes.append((int(ctx), [(-1, int(tag))]))
+        continue
     if r[0] == 'g':
         _, n, *tags = r.split()
         glyphs[len(nodes) - 1] = [int(x) for x in tags]
@@ -258,9 +262,11 @@ if calls and len(ctxs) > 1:
 # the operations 250 of the .xdv (NAME.xdv in a DIR) give the
 # same runs, in the same order; for a word whose glyphs are not its
 # characters one to one (a ligature), the runs of the tags of its glyphs
-# (the g lines: the tag of the cluster of each glyph)
+# (the g lines: the tag of the cluster of each glyph). The glyph nodes
+# shipped with a place (math in an OpenType font: the y lines) are at a
+# character, and their operations 250 among the others, a run of one
 if nodes:
-    c = {'char': 0, 'eol': 0, 'other': 0, 'zero': 0, 'pseudo': 0, 'none': 0}
+    c = {'char': 0, 'glyph': 0, 'eol': 0, 'other': 0, 'zero': 0, 'pseudo': 0, 'none': 0}
     samples = []
     for ctx, units in nodes:
         if ctx not in ctxs:
@@ -274,15 +280,17 @@ if nodes:
             if f < 0: c['pseudo'] += 1; continue
             t = chars(contents(f), start)
             if i == len(t): c['eol'] += 1; continue
+            if ch < 0 and i < len(t) and not t[i].isspace(): c['glyph'] += 1; continue
             if i < len(t) and (ord(t[i]) == ch or 0xD800 <= ch < 0xE000): c['char'] += 1; continue
             c['other'] += 1
             if len(samples) < 12: samples.append((ch, files[f], t, i))
-    print('%d native words shipped, %d units: %d at their character, %d at an end of line, %d '
-          'elsewhere (mapped, or made), %d untagged, %d from pseudo files, %d before the log'
-          % (len(nodes), sum(len(u) for _, u in nodes), c['char'], c['eol'], c['other'], c['zero'],
-             c['pseudo'], c['none']))
+    print('%d native words and glyphs shipped, %d units: %d at their character, %d glyphs at a '
+          'character, %d at an end of line, %d elsewhere (mapped, or made), %d untagged, %d from '
+          'pseudo files, %d before the log'
+          % (len(nodes), sum(len(u) for _, u in nodes), c['char'], c['glyph'], c['eol'], c['other'],
+             c['zero'], c['pseudo'], c['none']))
     for ch, f, t, i in samples:
-        print('  %r at %s: %r' % (chr(ch), f, t[max(0, i - 20):i] + '|' + t[i:i + 20]))
+        print('  %s at %s: %r' % (repr(chr(ch)) if ch >= 0 else 'a glyph', f, t[max(0, i - 20):i] + '|' + t[i:i + 20]))
     base = os.path.basename(trace)[:-len('.tex.trace')] if trace.endswith('.tex.trace') else None
     xdv = [os.path.join(d, base + '.xdv') for d in dirs
            if base and os.path.isfile(os.path.join(d, base + '.xdv'))]
@@ -290,8 +298,9 @@ if nodes:
         out = subprocess.run([os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), '..', 'tools', 'xdv-strip-tags'),
                               '-runs', xdv[0]], capture_output=True, text=True, check=True).stdout.splitlines()
         # (the operations that open a run of tags for the characters of TFM
-        # fonts, context 0 and a run of length 0, are not native words)
-        out = [l for l in out if not re.fullmatch(r'0 \d+:0\s*', l)]
+        # fonts, a single run of length 0, in the context of their leaf, are
+        # not native words)
+        out = [l for l in out if not re.fullmatch(r'\d+ \d+:0\s*', l)]
         def runs(tags):
             rs = []
             for tag in tags:
