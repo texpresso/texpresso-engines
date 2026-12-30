@@ -43,7 +43,7 @@ files and reads its output.
 
 The code of the engines is generated, not kept in the repository: commode
 must be installed, with opam (`opam pin add .` in a checkout of it), or given
-by `COMMODE_PREFIX=DIR`, a prefix with `bin/boundary` and
+by `COMMODE_PREFIX=DIR`, a prefix with `bin/commode` and
 `share/commode/runtime` (`_build/install/default` of a checkout):
 
     make                         # build/TARGET/xetex, build/TARGET/luatex

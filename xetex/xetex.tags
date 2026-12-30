@@ -1,4 +1,4 @@
-# Tags of TeXpresso's XeTeX compartment (boundary -tags, lib/trail/tag.ml): the
+# Tags of TeXpresso's XeTeX compartment (commode boundary -tags, lib/trail/tag.ml): the
 # place in the input of each token, its input clock (as set by
 # xetex/patches/input-clock.patch)
 

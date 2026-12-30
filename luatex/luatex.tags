@@ -1,4 +1,4 @@
-# Tags of the LuaTeX compartment (boundary -tags, lib/trail/tag.ml): the
+# Tags of the LuaTeX compartment (commode boundary -tags, lib/trail/tag.ml): the
 # place in the input of each token, its input clock (as set by
 # luatex/luatex-input-clock.patch)
 

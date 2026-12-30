@@ -1,5 +1,5 @@
 # Annotations of the primitives of TeXpresso's XeTeX compartment, for the trail
-# (boundary -annotations); see doc/annotations.md for the directives.
+# (commode boundary -annotations); see doc/annotations.md for the directives.
 
 # createLayoutEngine frees the language string
 gives createLayoutEngine language

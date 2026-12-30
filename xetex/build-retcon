@@ -46,7 +46,7 @@
 # then the allocator of the program (RETCON_TRAIL_HEAP).
 #
 # With MINGW=DIR (and LIB=...), the compartment is built for Windows with
-# MinGW-w64 (commode -target x86_64-mingw, x86_64-w64-mingw32-gcc and its
+# MinGW-w64 (commode boundary -target x86_64-mingw, x86_64-w64-mingw32-gcc and its
 # binutils), DIR being the objects of the engine built for it as in
 # xetex/build-reference with HOST=x86_64-w64-mingw32 (dpx, layout, engine);
 # the libraries are found by
@@ -66,7 +66,7 @@
 # for the in-process engine of TeXpresso instead (see below), and nothing
 # is checked: xetex/build-retcon WORK_DIR x.
 # With PRUNE=1, the units have only the declarations their definitions need
-# (boundary -prune): without the rest of the headers.
+# (commode boundary -prune): without the rest of the headers.
 # With WASM=... too, the library is an archive for Emscripten, with the
 # link flags of the program in DIR/libs (as for the web app of TeXpresso).
 #
@@ -91,7 +91,6 @@ tools=$here/../tools
 mkdir -p "$1"; work=$(cd "$1" && pwd)
 shift 1
 
-boundary=$BOUNDARY
 src=$here/source
 driver=$here/check/driver
 # the headers of TeXpresso the driver includes (xetex/check/support)
@@ -142,7 +141,7 @@ if [ "${TRAIL:-0}" = 1 ]; then
     "$k/main/main.c"
   # the record of the dependencies of the format is read by the provider,
   # with the C library: it is opened with it (random_walk.c is not
-  # rewritten by commode -io)
+  # rewritten by commode redirect-io)
   sed -i -e 's|^  FILE \*tape = fopen(path, "rb");$|  FILE *tape = stdio_fopen(path, "rb");|' \
       -e 's|^  fclose(tape);$|  stdio_fclose(tape);|' \
       -e 's|^#include "compartment.h"$|#include "compartment.h"\nFILE *stdio_fopen(const char *, const char *);\nint stdio_fclose(FILE *);|' \
@@ -322,7 +321,7 @@ defines=; for d in ${ENGINE_DEFINES:-}; do defines="$defines -D $d"; done
 also=; case "$patch" in *input-clock.patch*)
   also=; for f in cs_lookup cs_place cs_next cs_name cs_text catcode position set_break; do
     also="$also -also-entry input_clock_$f"; done;; esac
-( cd "$e" && "$boundary" $system -D '_gr2_tag_fn(a)=' $defines \
+( cd "$e" && "$COMMODE" boundary $system -D '_gr2_tag_fn(a)=' $defines \
     -I include -I layout -I dpx $txp $includes \
     -report "$k/report.txt" -header "$k/prims.h" -defaults "$k/prims.c" \
     -interface "$k/compartment.h" -interface-include "$k/main/tectonic_bridge_core.h" \
@@ -363,7 +362,7 @@ driver_includes="-I $k/main -I $k -I $COMMODE_RUNTIME -I $driver -I $src/include
   -I $src/dpx $txp $includes"
 if [ "${TRAIL:-0}" = 1 ] && [ -z "${MINGW:-}" ]; then
   # the I/O of the driver goes through the runtime
-  "$COMMODE" $system -io $driver_includes \
+  "$COMMODE" redirect-io $system $driver_includes \
     "$k/main/main.c" -o "$k/main/main-io.c" 2>> "$k/warnings.txt"
   mv "$k/main/main-io.c" "$k/main/main.c"
 fi

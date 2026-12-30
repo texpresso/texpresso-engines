@@ -27,7 +27,7 @@
 # --output-format=dvi -progname=lualatex DOC.tex, with the variables of
 # walk.c (RETCON_STEPS, RETCON_WALKS...). TRAIL_CFLAGS are given to the
 # compiles of the compartment and the runtime, as -DRETCON_TRAIL_GEN_BITS=16.
-# With WASM=DIR, for wasm32 with Emscripten (commode -target
+# With WASM=DIR, for wasm32 with Emscripten (commode boundary -target
 # wasm32-emscripten), against the headers and the outside libraries of
 # luatex/build-wasm-libs in DIR; OUT_DIR/luatex runs it with node.
 # Its automatic variables are zeroed (RETCON_INIT= to keep them as they are).
@@ -41,14 +41,14 @@
 # (luatex.tags), and TAG_CHECK=1 checks them. CLOCK=1 also applies
 # luatex-xdv.patch: --output-format=xdv, the PDF mode of LuaTeX (its drivers,
 # \pdfextension...) written as DVI with the specials of dvipdfmx.
-# With MINGW=1, for Windows with MinGW-w64 (commode -target x86_64-mingw),
+# With MINGW=1, for Windows with MinGW-w64 (commode boundary -target x86_64-mingw),
 # from the cross build LUATEX_DIR/build-windows64 and its
 # compile_commands.json (luatex/build-mingw).
 # With LIB=DIR (and TAGS=1), a library for the app of TeXpresso instead of the
 # walk (see relink), without its stdio and kpathsea, which the driver gives.
 # With PRUNE=1, the units have only the declarations their definitions need
-# (boundary -prune): without the rest of the headers. With SINGLE=1, the
-# compartment is one unit, src/single.c (boundary -single): what the outside
+# (commode boundary -prune): without the rest of the headers. With SINGLE=1, the
+# compartment is one unit, src/single.c (commode boundary -single): what the outside
 # does not use is static.
 # With GENERATE=DIR (and TAGS=1), only the code generated, written in DIR
 # (src/*.c, prims, entries, compartment.h): the generated tree of TeXpresso.
@@ -131,7 +131,7 @@ units="-out-dir $K/src"; [ -z "${SINGLE:-}" ] || units="-single $K/src/single.c"
 # (__FILE__ relative to the trees: the code does not depend on where they are)
 prefixes="-file-prefix-map $K/patched/= -file-prefix-map $L/="
 cd "$B/texk/web2c"
-"$BOUNDARY" $system -report "$K/report.txt" \
+"$COMMODE" boundary $system -report "$K/report.txt" \
   -header "$K/prims.h" -defaults "$K/prims.c" -interface "$K/compartment.h" \
   $units $prefixes \
   -trail "$K/entries.c" -io -resume main_control:big_switch -annotations "$T/luatex.trail" $tags ${PRUNE:+-prune} \

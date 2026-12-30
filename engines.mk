@@ -30,9 +30,8 @@ LUATEX_GEN := $(call engines_gen,luatex)
 # commode (its boundary and runtime)
 ENGINES_COMMODE_PREFIX := $(or $(COMMODE_PREFIX),\
   $(if $(filter true,$(shell opam var commode:installed 2>/dev/null)),$(shell opam var prefix)),\
-  $(patsubst %/bin/boundary,%,$(shell command -v boundary)))
-ENGINES_BOUNDARY := $(if $(ENGINES_COMMODE_PREFIX),$(ENGINES_COMMODE_PREFIX)/bin/boundary)
-ENGINES_COMMODE := $(ENGINES_BOUNDARY) \
+  $(patsubst %/bin/commode,%,$(shell command -v commode)))
+ENGINES_COMMODE := $(if $(ENGINES_COMMODE_PREFIX),$(ENGINES_COMMODE_PREFIX)/bin/commode) \
   $(wildcard $(ENGINES_COMMODE_PREFIX)/share/commode/runtime/*) \
   $(ENGINES)tools/regenerate $(ENGINES)tools/commode.sh
 XETEX_INPUTS := $(shell find $(ENGINES)xetex/source $(ENGINES)xetex/check/driver \
