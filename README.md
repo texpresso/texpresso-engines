@@ -14,6 +14,10 @@ browser), as a
 submodule: each has its own driver, the code that runs the engine, gives it
 files and reads its output.
 
+## AI-assisted development
+
+This repository was developed with AI assistance. We apologize to users who prefer to avoid AI-assisted tools. The earlier TeXpresso and the first prototype of this major version were developed manually; AI assistance helped with later development. We ask contributors to use AI responsibly.
+
 ## Layout
 
 - `xetex/`: TeXpresso's XeTeX, from Tectonic's C.
